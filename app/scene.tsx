@@ -3,12 +3,12 @@
 import { INDIA_STATES, project } from "./india";
 import { ACTS, type Step, type StepId } from "./steps";
 
-const W = 1200;
-const H = 720;
+const W = 1120;
+const H = 636;
 
 /** The map is generated already centred in the stage column. */
 const MAP_DX = 0;
-const STAGE = { x: 250, y: 4, w: 934, h: 712 };
+const STAGE = { x: 192, y: 4, w: 920, h: 628 };
 const STAGE_C = { x: STAGE.x + STAGE.w / 2, y: STAGE.y + STAGE.h / 2 };
 
 const P = (lat: number, lon: number): [number, number] => {
@@ -16,8 +16,8 @@ const P = (lat: number, lon: number): [number, number] => {
   return [x + MAP_DX, y];
 };
 
-const HUB = { x: 656, y: 369 };
-const HUB_R = 46;
+const HUB = { x: 591, y: 327 };
+const HUB_R = 44;
 
 type Hosp = {
   id: string;
@@ -75,20 +75,20 @@ function linkPath(p: { x: number; y: number }) {
 const LINKS = PINS.map((p) => linkPath(p));
 
 /** Map camera per step: [focus x, focus y, zoom]. */
-const MAP_C = { x: 717, y: 360 };
+const MAP_C = { x: 652, y: 318 };
 const CAM: Record<StepId, [number, number, number]> = {
   join: [MAP_C.x, MAP_C.y, 1],
-  local: [MAP_C.x, MAP_C.y, 1.10],
-  train: [MAP_C.x, MAP_C.y, 1.10],
-  upload: [MAP_C.x, MAP_C.y, 1.04],
-  aggregate: [MAP_C.x, MAP_C.y, 1.10],
-  return: [MAP_C.x, MAP_C.y, 1.04],
-  rounds: [MAP_C.x, MAP_C.y, 0.93],
+  local: [MAP_C.x, MAP_C.y, 1.02],
+  train: [MAP_C.x, MAP_C.y, 1.02],
+  upload: [MAP_C.x, MAP_C.y, 1],
+  aggregate: [MAP_C.x, MAP_C.y, 1.025],
+  return: [MAP_C.x, MAP_C.y, 1],
+  rounds: [MAP_C.x, MAP_C.y, 0.95],
   predict: [MAP_C.x, MAP_C.y, 1],
   explain: [MAP_C.x, MAP_C.y, 1],
   decide: [MAP_C.x, MAP_C.y, 1],
-  outbreak: [MAP_C.x, MAP_C.y, 1.05],
-  pivot: [MAP_C.x, MAP_C.y, 1.04],
+  outbreak: [MAP_C.x, MAP_C.y, 1.02],
+  pivot: [MAP_C.x, MAP_C.y, 1],
   timeline: [MAP_C.x, MAP_C.y, 1],
   beyond: [MAP_C.x, MAP_C.y, 1],
 };
@@ -175,7 +175,7 @@ export default function Scene({
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
-      className="h-auto w-full"
+      className="h-full w-full"
       role="img"
       aria-label={`${step.title}. ${step.beats[beat]?.cap ?? ""}`}
     >
@@ -367,7 +367,7 @@ export default function Scene({
           <CalloutPill
             key={`${id}-${c.b}-${c.slot}`}
             x={STAGE_C.x}
-            y={c.slot === "top" ? 62 : 668}
+            y={c.slot === "top" ? 56 : 588}
             text={c.text}
             tone={c.tone}
           />
@@ -415,51 +415,51 @@ function Gutter({
 
   return (
     <g>
-      <rect key={`bar-${step.act}`} className="slam" x={16} y={30} width={48} height={4} rx={2} fill={act.accent} />
-      <text x={16} y={58} fontSize={12.5} fontWeight={800} letterSpacing={2.6} fill={act.accent}>
+      <rect key={`bar-${step.act}`} className="slam" x={12} y={28} width={44} height={4} rx={2} fill={act.accent} />
+      <text x={12} y={56} fontSize={12} fontWeight={800} letterSpacing={2.4} fill={act.accent}>
         {act.n}
       </text>
-      <text x={16} y={76} fontSize={11.5} fontWeight={600} letterSpacing={0.6} fill="#94a3b8">
+      <text x={12} y={74} fontSize={11} fontWeight={600} letterSpacing={0.5} fill="#94a3b8">
         {act.name.toUpperCase()}
       </text>
 
       {/* the step number, big and in the act colour: the change of stage is the point */}
       <g key={`n-${step.id}`} className="slam">
-        <text x={14} y={152} fontSize={62} fontWeight={800} fill={act.accent} letterSpacing={-1}>
+        <text x={10} y={144} fontSize={56} fontWeight={800} fill={act.accent} letterSpacing={-1}>
           {String(n).padStart(2, "0")}
         </text>
       </g>
 
       <g key={`hl-${step.id}`} className="slam">
         {step.headline.map((line, i) => (
-          <text key={line} x={16} y={202 + i * 34} fontSize={28} fontWeight={800} fill="#f1f5f9">
+          <text key={line} x={12} y={190 + i * 32} fontSize={25} fontWeight={800} fill="#f1f5f9">
             {line}
           </text>
         ))}
       </g>
 
-      <line x1={16} y1={286} x2={238} y2={286} stroke="rgba(255,255,255,.1)" />
-      <text x={16} y={306} fontSize={11.5} fontWeight={600} letterSpacing={1.4} fill="#64748b">
+      <line x1={12} y1={266} x2={180} y2={266} stroke="rgba(255,255,255,.1)" />
+      <text x={12} y={286} fontSize={11} fontWeight={600} letterSpacing={1.4} fill="#64748b">
         STEP {String(n).padStart(2, "0")} / {TOTAL_STEPS}
       </text>
 
       {chips.map(([label, value, color], i) => (
-        <g key={label} transform={`translate(16 ${326 + i * 62})`}>
+        <g key={label} transform={`translate(12 ${304 + i * 58})`}>
           <rect
-            width={222}
-            height={52}
+            width={168}
+            height={50}
             rx={11}
             fill="rgba(255,255,255,.03)"
             stroke="rgba(255,255,255,.09)"
           />
-          <text x={14} y={20} fontSize={9} fontWeight={700} letterSpacing={1.2} fill="#64748b">
+          <text x={12} y={19} fontSize={8.5} fontWeight={700} letterSpacing={1} fill="#64748b">
             {label}
           </text>
-          <text x={14} y={42} fontSize={21} fontWeight={800} fill={color}>
+          <text x={12} y={40} fontSize={19} fontWeight={800} fill={color}>
             {value}
           </text>
           {label === "PATIENT IMAGES SHARED" && (
-            <text x={208} y={42} textAnchor="end" fontSize={10} fontWeight={700} fill="#34d399">
+            <text x={156} y={40} textAnchor="end" fontSize={9} fontWeight={700} fill="#34d399">
               ALWAYS
             </text>
           )}
@@ -810,8 +810,8 @@ function Packet({ kind, accent }: { kind: "up" | "down"; accent: string }) {
 
 /* ------------------------------------------------------------------ */
 
-const STATIONS = [343, 530, 717, 904, 1091];
-const SW = 84; // station half-width
+const STATIONS = [284, 468, 652, 836, 1020];
+const SW = 82; // station half-width
 
 function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced: boolean }) {
   const lit = id === "predict" ? Math.min(3, beat + 1) : id === "explain" ? 4 : 5;
@@ -820,7 +820,7 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
   return (
     <g className="fade">
       <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.93)" />
-      <text x={STAGE_C.x} y={128} textAnchor="middle" fontSize={13.5} fontWeight={700} fill="#34d399">
+      <text x={STAGE_C.x} y={96} textAnchor="middle" fontSize={13} fontWeight={700} fill="#34d399">
         INSIDE ONE HOSPITAL — nothing below leaves the building
       </text>
 
@@ -828,9 +828,9 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
         <line
           key={x}
           x1={x + SW + 6}
-          y1={340}
+          y1={286}
           x2={STATIONS[i + 1] - SW - 6}
-          y2={340}
+          y2={286}
           stroke="#475569"
           strokeWidth={1.6}
           markerEnd="url(#arrow)"
@@ -843,9 +843,9 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
         <g key={x} opacity={on(i)} style={{ transition: "opacity .5s ease" }}>
           <rect
             x={x - SW}
-            y={250}
+            y={200}
             width={SW * 2}
-            height={180}
+            height={172}
             rx={16}
             fill="url(#card)"
             stroke={i < lit ? "rgba(52,211,153,.5)" : "rgba(255,255,255,.10)"}
@@ -853,9 +853,9 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
           {i === lit - 1 && !reduced && (
             <rect
               x={x - SW - 5}
-              y={245}
+              y={195}
               width={SW * 2 + 10}
-              height={190}
+              height={182}
               rx={20}
               fill="none"
               stroke="#34d399"
@@ -867,7 +867,7 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
       ))}
 
       {/* 1 · the CT arrives from local PACS */}
-      <g opacity={on(0)} transform={`translate(${STATIONS[0]} 340)`}>
+      <g opacity={on(0)} transform={`translate(${STATIONS[0]} 286)`}>
         <circle r={64} fill="#060d1e" stroke="rgba(125,211,252,.25)" />
         <g transform="scale(.92)">
           <Lungs />
@@ -881,7 +881,7 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
       </g>
 
       {/* 2 · the local model */}
-      <g opacity={on(1)} transform={`translate(${STATIONS[1]} 336)`}>
+      <g opacity={on(1)} transform={`translate(${STATIONS[1]} 282)`}>
         <g transform="scale(1.9)">
           <NetGlyph cx={0} cy={0} active reduced={reduced} color="#34d399" />
         </g>
@@ -894,7 +894,7 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
       </g>
 
       {/* 4 · Grad-CAM */}
-      <g opacity={on(3)} transform={`translate(${STATIONS[3]} 340)`}>
+      <g opacity={on(3)} transform={`translate(${STATIONS[3]} 286)`}>
         <circle r={64} fill="#060d1e" stroke="rgba(125,211,252,.25)" />
         <g transform="scale(.92)">
           <Lungs />
@@ -908,7 +908,7 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
       </g>
 
       {/* 5 · the radiologist */}
-      <g opacity={on(4)} transform={`translate(${STATIONS[4]} 340)`}>
+      <g opacity={on(4)} transform={`translate(${STATIONS[4]} 286)`}>
         <g stroke="#7dd3fc" strokeWidth={2} fill="none">
           <circle cx={-22} cy={-30} r={13} />
           <path d="M -46 8 a 24 24 0 0 1 48 0" />
@@ -943,16 +943,16 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
         ["Radiologist decides", "AI-assisted, not autonomous"],
       ].map(([t, s], i) => (
         <g key={t} opacity={on(i)} style={{ transition: "opacity .5s ease" }}>
-          <text x={STATIONS[i]} y={466} textAnchor="middle" fontSize={13.5} fontWeight={700} fill="#e2e8f0">
+          <text x={STATIONS[i]} y={404} textAnchor="middle" fontSize={13} fontWeight={700} fill="#e2e8f0">
             {t}
           </text>
-          <text x={STATIONS[i]} y={484} textAnchor="middle" fontSize={11} fill="#94a3b8">
+          <text x={STATIONS[i]} y={421} textAnchor="middle" fontSize={10.5} fill="#94a3b8">
             {s}
           </text>
         </g>
       ))}
 
-      <text x={STAGE_C.x} y={556} textAnchor="middle" fontSize={12.5} fill="#94a3b8">
+      <text x={STAGE_C.x} y={478} textAnchor="middle" fontSize={12} fill="#94a3b8">
         Patient history stays with the hospital — pulled only with consent via ABDM / ABHA, never from
         a central store.
       </text>
@@ -972,7 +972,7 @@ function Lungs() {
 }
 
 function RiskGauge({ lit }: { lit: boolean }) {
-  const gy = 352;
+  const gy = 298;
   const R = 46;
   const len = Math.PI * R;
   const v = 0.87;
@@ -1020,21 +1020,21 @@ function RiskGauge({ lit }: { lit: boolean }) {
 /* ------------------------------------------------------------------ */
 
 const PHASES: [string, string, number, number][] = [
-  ["WEEKS 1–2", "First unusual cases", 290, 470],
-  ["WEEKS 3–6", "More hospitals join", 470, 650],
-  ["WEEKS 6–12", "Peak · triage support", 650, 900],
-  ["POST-PEAK", "Recovery planning", 900, 1150],
+  ["WEEKS 1-2", "First unusual cases", 232, 404],
+  ["WEEKS 3-6", "More hospitals join", 404, 576],
+  ["WEEKS 6-12", "Peak - triage support", 576, 812],
+  ["POST-PEAK", "Recovery planning", 812, 1072],
 ];
 
 const CURVE =
-  "M 290 520 C 420 518, 470 498, 540 462 C 610 424, 640 318, 700 318 C 762 318, 800 400, 862 448 C 932 494, 1050 516, 1150 520";
+  "M 232 452 C 350 450, 396 432, 462 398 C 528 364, 560 262, 620 262 C 680 262, 716 340, 776 386 C 844 430, 962 448, 1072 452";
 
 /** x where the marker sits for each beat, tracking the curve. */
 const MARKS: [number, number][] = [
-  [380, 519],
-  [540, 462],
-  [700, 318],
-  [1040, 512],
+  [318, 451],
+  [462, 398],
+  [640, 262],
+  [962, 444],
 ];
 
 function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
@@ -1042,7 +1042,7 @@ function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
   return (
     <g className="fade">
       <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.95)" />
-      <text x={STAGE_C.x} y={116} textAnchor="middle" fontSize={13.5} fontWeight={700} fill="#fb7185">
+      <text x={STAGE_C.x} y={92} textAnchor="middle" fontSize={13} fontWeight={700} fill="#fb7185">
         AN OUTBREAK ON FLARE&apos;S CLOCK — the model improves while the curve is still rising
       </text>
 
@@ -1050,17 +1050,17 @@ function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
         <g key={label} opacity={i <= b ? 1 : 0.28} style={{ transition: "opacity .5s ease" }}>
           <rect
             x={x0}
-            y={170}
+            y={130}
             width={x1 - x0 - 8}
-            height={370}
+            height={340}
             rx={12}
             fill={i === b ? "rgba(251,113,133,.09)" : "rgba(255,255,255,.02)"}
             stroke={i === b ? "rgba(251,113,133,.45)" : "rgba(255,255,255,.07)"}
           />
-          <text x={(x0 + x1) / 2 - 3} y={198} textAnchor="middle" fontSize={12.5} fontWeight={800} letterSpacing={1.2} fill="#fb7185">
+          <text x={(x0 + x1) / 2 - 3} y={158} textAnchor="middle" fontSize={12} fontWeight={800} letterSpacing={1.2} fill="#fb7185">
             {label}
           </text>
-          <text x={(x0 + x1) / 2 - 3} y={218} textAnchor="middle" fontSize={11.5} fill="#94a3b8">
+          <text x={(x0 + x1) / 2 - 3} y={176} textAnchor="middle" fontSize={11} fill="#94a3b8">
             {sub}
           </text>
         </g>
@@ -1076,11 +1076,11 @@ function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
         strokeDashoffset={1400 - ((b + 1) / MARKS.length) * 1400}
         style={{ transition: "stroke-dashoffset 1s ease" }}
       />
-      <line x1={290} y1={520} x2={1150} y2={520} stroke="rgba(148,163,184,.3)" strokeWidth={1.2} />
-      <text x={290} y={542} fontSize={11} fill="#64748b">
+      <line x1={232} y1={452} x2={1072} y2={452} stroke="rgba(148,163,184,.3)" strokeWidth={1.2} />
+      <text x={232} y={472} fontSize={10.5} fill="#64748b">
         outbreak begins
       </text>
-      <text x={1150} y={542} textAnchor="end" fontSize={11} fill="#64748b">
+      <text x={1072} y={472} textAnchor="end" fontSize={10.5} fill="#64748b">
         cases subside
       </text>
 
@@ -1095,7 +1095,7 @@ function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
         "Each aggregation round happens while the outbreak is still growing.",
         "No hospital ever ships a patient scan to anybody.",
       ].map((t, i) => (
-        <text key={t} x={STAGE_C.x} y={598 + i * 24} textAnchor="middle" fontSize={13} fill="#94a3b8">
+        <text key={t} x={STAGE_C.x} y={510 + i * 22} textAnchor="middle" fontSize={12.5} fill="#94a3b8">
           {t}
         </text>
       ))}
@@ -1117,22 +1117,22 @@ function BeyondPanel({ beat, accent }: { beat: number; accent: string }) {
   return (
     <g className="fade">
       <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.95)" />
-      <text x={STAGE_C.x} y={112} textAnchor="middle" fontSize={15} fontWeight={800} letterSpacing={0.8} fill={accent}>
+      <text x={STAGE_C.x} y={88} textAnchor="middle" fontSize={14} fontWeight={800} letterSpacing={0.8} fill={accent}>
         ONE FEDERATED INFRASTRUCTURE — MANY DISEASES
       </text>
 
       {DISEASES.map(([t, s], i) => {
         const col = i % 3;
         const row = Math.floor(i / 3);
-        const x = 270 + col * 302;
-        const y = 158 + row * 126;
+        const x = 208 + col * 300;
+        const y = 116 + row * 120;
         return (
           <g
             key={t}
             className={shown ? "rise" : undefined}
             style={{ animationDelay: `${i * 90}ms`, opacity: shown ? undefined : 0.12 }}
           >
-            <rect width={290} height={106} rx={14} x={x} y={y} fill="url(#card)" stroke="rgba(251,113,133,.35)" />
+            <rect width={288} height={104} rx={14} x={x} y={y} fill="url(#card)" stroke="rgba(251,113,133,.35)" />
             <circle cx={x + 32} cy={y + 36} r={12} fill="none" stroke={accent} strokeWidth={1.8} />
             <circle cx={x + 32} cy={y + 36} r={4.5} fill={accent} />
             <text x={x + 56} y={y + 35} fontSize={16} fontWeight={800} fill="#f1f5f9">
@@ -1148,8 +1148,8 @@ function BeyondPanel({ beat, accent }: { beat: number; accent: string }) {
         );
       })}
 
-      <g transform={`translate(270 428)`}>
-        <rect width={894} height={66} rx={14} fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.1)" />
+      <g transform={`translate(208 366)`}>
+        <rect width={888} height={62} rx={14} fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.1)" />
         <text x={20} y={26} fontSize={10} fontWeight={700} letterSpacing={1.4} fill="#64748b">
           BUILT ONCE
         </text>
@@ -1163,9 +1163,9 @@ function BeyondPanel({ beat, accent }: { beat: number; accent: string }) {
           key="tagline"
           className="slam"
           x={STAGE_C.x}
-          y={562}
+          y={480}
           textAnchor="middle"
-          fontSize={27}
+          fontSize={25}
           fontWeight={800}
           fill={accent}
         >

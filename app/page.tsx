@@ -16,7 +16,7 @@ export default function Page() {
   const [round, setRound] = useState(1);
   const [speaking, setSpeaking] = useState(false);
   const reduced = useReducedMotion();
-  const { voices, uri, setUri, speak } = useNarrator();
+  const speak = useNarrator();
 
   const step = STEPS[i];
   const beat = step.beats[Math.min(b, step.beats.length - 1)];
@@ -92,12 +92,9 @@ export default function Page() {
   }, [started, i, nextBeat, prevBeat, goStep]);
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-[1780px] flex-col gap-2.5 p-3 lg:p-4">
+    <main className="mx-auto flex h-screen w-full max-w-[1780px] flex-col gap-2 overflow-hidden p-3">
       {!started && (
         <Cover
-          voices={voices}
-          uri={uri}
-          setUri={setUri}
           onStart={(v) => {
             setVoiceOn(v);
             setStarted(true);
@@ -105,7 +102,7 @@ export default function Page() {
         />
       )}
 
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-black tracking-tight lg:text-2xl">
           FLARE
           <span className="ml-3 text-sm font-medium text-slate-400">
@@ -113,18 +110,6 @@ export default function Page() {
           </span>
         </h1>
         <div className="flex items-center gap-2 text-xs">
-          <select
-            value={uri}
-            onChange={(e) => setUri(e.target.value)}
-            className="max-w-[230px] rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-slate-300"
-            title="Narration voice"
-          >
-            {voices.map((v) => (
-              <option key={v.voiceURI} value={v.voiceURI} className="bg-[#0a1226]">
-                {v.name}
-              </option>
-            ))}
-          </select>
           <button
             onClick={() => setVoiceOn((v) => !v)}
             className={`rounded-lg border px-3 py-1.5 font-semibold transition-colors ${
@@ -141,13 +126,16 @@ export default function Page() {
         </div>
       </header>
 
-      <div className="flex flex-1 flex-col gap-3 xl:flex-row">
-        <section className="flex min-w-0 flex-1 flex-col gap-2">
-          <Scene step={step} beat={b} round={round} accuracy={accuracy} reduced={reduced} />
+      {/* fits the viewport once the columns sit side by side; narrower than that it scrolls */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto xl:flex-row xl:overflow-hidden">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+          <div className="min-h-0 flex-1">
+            <Scene step={step} beat={b} round={round} accuracy={accuracy} reduced={reduced} />
+          </div>
 
           {/* the line the audience reads while they hear it */}
           <div
-            className="flex items-center gap-4 rounded-2xl border px-5 py-3.5"
+            className="flex shrink-0 items-center gap-4 rounded-2xl border px-5 py-3"
             style={{ borderColor: `${act.accent}44`, background: act.soft }}
           >
             <SpeakingBars on={speaking} color={act.accent} />
@@ -157,7 +145,7 @@ export default function Page() {
           </div>
         </section>
 
-        <aside className="flex w-full flex-col gap-3 xl:w-[340px]">
+        <aside className="flex w-full flex-col gap-2.5 overflow-y-auto xl:w-[320px] xl:shrink-0">
           <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black tracking-widest" style={{ color: act.accent }}>
@@ -223,7 +211,7 @@ export default function Page() {
         </aside>
       </div>
 
-      <footer className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
+      <footer className="shrink-0 rounded-2xl border border-white/10 bg-white/[0.02] p-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={() => {
@@ -276,17 +264,7 @@ export default function Page() {
 
 /* ------------------------------------------------------------------ */
 
-function Cover({
-  voices,
-  uri,
-  setUri,
-  onStart,
-}: {
-  voices: SpeechSynthesisVoice[];
-  uri: string;
-  setUri: (v: string) => void;
-  onStart: (voice: boolean) => void;
-}) {
+function Cover({ onStart }: { onStart: (voice: boolean) => void }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-[#04081a]/95 p-6 text-center backdrop-blur">
       <div className="text-xs font-black tracking-[0.4em] text-sky-400">MIT SCHOOL OF COMPUTING</div>
@@ -296,23 +274,6 @@ function Cover({
         cancer detection across Indian hospitals.
       </p>
       <p className="max-w-xl text-sm text-slate-500">14 steps, narrated. Data stays local, knowledge travels.</p>
-
-      {voices.length > 0 && (
-        <label className="flex items-center gap-2 text-sm text-slate-400">
-          Voice
-          <select
-            value={uri}
-            onChange={(e) => setUri(e.target.value)}
-            className="max-w-[320px] rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-slate-200"
-          >
-            {voices.map((v) => (
-              <option key={v.voiceURI} value={v.voiceURI} className="bg-[#0a1226]">
-                {v.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
 
       <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
         <button
@@ -328,9 +289,6 @@ function Cover({
           Start silent
         </button>
       </div>
-      <p className="text-xs text-slate-600">
-        Best voices are the “Natural” ones — available in Microsoft Edge on Windows.
-      </p>
     </div>
   );
 }
@@ -373,13 +331,13 @@ const SAY_AS: [RegExp, string][] = [
   [/\bAI\b/g, "A I"],
 ];
 
-/** Best first: Edge/Windows neural voices, then known-good named voices. */
+/** Google US English is the pick; the rest only matter on machines without it. */
 const VOICE_RANK: RegExp[] = [
+  /google us english/i,
+  /google uk english/i,
   /natural/i,
-  /\b(aria|ava|emma|jenny|michelle|andrew|brian|guy|sonia|libby|ryan)\b/i,
-  /google (uk|us) english/i,
+  /\b(aria|ava|emma|jenny|andrew|brian|guy|sonia|libby)\b/i,
   /\b(samantha|karen|moira|daniel|serena)\b/i,
-  /en-?IN|india/i,
 ];
 
 function rankVoice(vs: SpeechSynthesisVoice[]) {
@@ -443,7 +401,7 @@ function useNarrator() {
     [uri],
   );
 
-  return { voices, uri, setUri, speak };
+  return speak;
 }
 
 function useReducedMotion() {

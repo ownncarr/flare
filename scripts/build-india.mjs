@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const SRC = process.argv[2];
-const BOX = { x: 402, y: 50, w: 630, h: 620 }; // where the map sits in the 1200x720 viewBox
+const BOX = { x: 302, y: 12, w: 700, h: 612 }; // where the map sits in the 1120x636 viewBox
 const TOL = 0.06; // degrees; Ramer-Douglas-Peucker tolerance
 const MIN_RING_PTS = 6;
 const MIN_RING_SPAN = 0.6; // degrees; drops specks, keeps real islands
