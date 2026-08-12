@@ -102,10 +102,10 @@ export default function Page() {
         />
       )}
 
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+      <header className="flex shrink-0 items-center justify-between gap-3">
         <h1 className="text-xl font-black tracking-tight lg:text-2xl">
           FLARE
-          <span className="ml-3 text-sm font-medium text-slate-400">
+          <span className="ml-3 hidden text-sm font-medium text-slate-400 md:inline">
             Federated Learning Architecture for Respiratory Examination
           </span>
         </h1>
@@ -126,11 +126,10 @@ export default function Page() {
         </div>
       </header>
 
-      {/* fits the viewport once the columns sit side by side; narrower than that it scrolls */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto xl:flex-row xl:overflow-hidden">
+      {/* never scrolls: below lg the side rail drops out rather than pushing the page taller */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden lg:flex-row">
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-          {/* stacked layouts have no definite height to fill, so floor it there */}
-          <div className="min-h-[46vh] flex-1 xl:min-h-0">
+          <div className="min-h-0 flex-1">
             <Scene step={step} beat={b} round={round} accuracy={accuracy} reduced={reduced} />
           </div>
 
@@ -146,7 +145,7 @@ export default function Page() {
           </div>
         </section>
 
-        <aside className="flex w-full flex-col gap-2.5 overflow-y-auto xl:w-[320px] xl:shrink-0">
+        <aside className="hidden min-h-0 flex-col gap-2.5 overflow-y-auto lg:flex lg:w-[290px] lg:shrink-0 xl:w-[330px]">
           <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black tracking-widest" style={{ color: act.accent }}>
