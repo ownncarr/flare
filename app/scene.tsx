@@ -1,14 +1,20 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+
 import { INDIA_STATES, project } from "./india";
 import { ACTS, type Step, type StepId } from "./steps";
 
-const W = 1120;
+/** Design space. The viewBox HEIGHT is fixed, so one design unit is always the
+ *  same fraction of the container's height whatever the screen; only the WIDTH
+ *  is recomputed from the measured aspect, so the scene never letterboxes. */
 const H = 636;
+const DESIGN_W = 1120;
+const GUTTER_W = 192;
 
 /** The map is generated already centred in the stage column. */
 const MAP_DX = 0;
-const STAGE = { x: 192, y: 4, w: 920, h: 628 };
+const STAGE = { x: GUTTER_W, y: 4, w: DESIGN_W - GUTTER_W - 8, h: 628 };
 const STAGE_C = { x: STAGE.x + STAGE.w / 2, y: STAGE.y + STAGE.h / 2 };
 
 const P = (lat: number, lon: number): [number, number] => {
@@ -135,18 +141,50 @@ const CALLOUTS: Partial<Record<StepId, Callout[]>> = {
   ],
 };
 
-export default function Scene({
+export default function Scene(props: {
+  step: Step;
+  beat: number;
+  round: number;
+  accuracy: number;
+  reduced: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [vw, setVw] = useState(DESIGN_W);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      if (width > 0 && height > 0) {
+        setVw(Math.round(Math.min(2600, Math.max(880, H * (width / height)))));
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div ref={box} className="h-full w-full">
+      <Stage {...props} vw={vw} />
+    </div>
+  );
+}
+
+function Stage({
   step,
   beat,
   round,
   accuracy,
   reduced,
+  vw,
 }: {
   step: Step;
   beat: number;
   round: number;
   accuracy: number;
   reduced: boolean;
+  vw: number;
 }) {
   const id = step.id;
   const act = ACTS[step.act];
@@ -172,16 +210,20 @@ export default function Scene({
 
   const calls = (CALLOUTS[id] ?? []).filter((c) => c.b <= beat);
 
+  // the stage soaks up every pixel the gutter does not need
+  const sb = { x: GUTTER_W, y: STAGE.y, w: vw - GUTTER_W - 8, h: STAGE.h };
+  const dx = sb.x + sb.w / 2 - STAGE_C.x;
+
   return (
     <svg
-      viewBox={`0 0 ${W} ${H}`}
+      viewBox={`0 0 ${vw} ${H}`}
       className="h-full w-full"
       role="img"
       aria-label={`${step.title}. ${step.beats[beat]?.cap ?? ""}`}
     >
       <defs>
         <clipPath id="stage">
-          <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} />
+          <rect x={sb.x} y={sb.y} width={sb.w} height={sb.h} rx={18} />
         </clipPath>
         <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#101c39" />
@@ -217,14 +259,17 @@ export default function Scene({
 
       <g clipPath="url(#stage)">
         <rect
-          x={STAGE.x}
-          y={STAGE.y}
-          width={STAGE.w}
-          height={STAGE.h}
+          x={sb.x}
+          y={sb.y}
+          width={sb.w}
+          height={sb.h}
           rx={18}
           fill="rgba(255,255,255,.015)"
           stroke="rgba(255,255,255,.07)"
         />
+
+        {/* everything drawn in design space is recentred in the real stage */}
+        <g transform={`translate(${dx.toFixed(1)} 0)`}>
 
         {/* ---------- the map ---------- */}
         <g style={{ opacity: overlay ? 0.05 : 1, transition: "opacity .5s ease" }}>
@@ -373,15 +418,17 @@ export default function Scene({
           />
         ))}
 
+        </g>
+
         {/* stage-change wipe: you cannot miss that the step moved on */}
         {!reduced && (
           <rect
             key={id}
             className="wipe"
-            x={STAGE.x}
-            y={STAGE.y}
-            width={STAGE.w}
-            height={STAGE.h}
+            x={sb.x}
+            y={sb.y}
+            width={sb.w}
+            height={sb.h}
             fill="url(#wipe)"
           />
         )}
@@ -819,7 +866,7 @@ function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced
 
   return (
     <g className="fade">
-      <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.93)" />
+      <rect x={-800} y={-200} width={3200} height={1100} fill="rgba(4,8,24,.93)" />
       <text x={STAGE_C.x} y={96} textAnchor="middle" fontSize={13} fontWeight={700} fill="#34d399">
         INSIDE ONE HOSPITAL — nothing below leaves the building
       </text>
@@ -1041,7 +1088,7 @@ function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
   const b = Math.min(beat, MARKS.length - 1);
   return (
     <g className="fade">
-      <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.95)" />
+      <rect x={-800} y={-200} width={3200} height={1100} fill="rgba(4,8,24,.95)" />
       <text x={STAGE_C.x} y={92} textAnchor="middle" fontSize={13} fontWeight={700} fill="#fb7185">
         AN OUTBREAK ON FLARE&apos;S CLOCK — the model improves while the curve is still rising
       </text>
@@ -1116,7 +1163,7 @@ function BeyondPanel({ beat, accent }: { beat: number; accent: string }) {
   const shown = beat >= 1;
   return (
     <g className="fade">
-      <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.95)" />
+      <rect x={-800} y={-200} width={3200} height={1100} fill="rgba(4,8,24,.95)" />
       <text x={STAGE_C.x} y={88} textAnchor="middle" fontSize={14} fontWeight={800} letterSpacing={0.8} fill={accent}>
         ONE FEDERATED INFRASTRUCTURE — MANY DISEASES
       </text>

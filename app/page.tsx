@@ -129,13 +129,14 @@ export default function Page() {
       {/* fits the viewport once the columns sit side by side; narrower than that it scrolls */}
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto xl:flex-row xl:overflow-hidden">
         <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-          <div className="min-h-0 flex-1">
+          {/* stacked layouts have no definite height to fill, so floor it there */}
+          <div className="min-h-[46vh] flex-1 xl:min-h-0">
             <Scene step={step} beat={b} round={round} accuracy={accuracy} reduced={reduced} />
           </div>
 
           {/* the line the audience reads while they hear it */}
           <div
-            className="flex shrink-0 items-center gap-4 rounded-2xl border px-5 py-3"
+            className="flex shrink-0 items-center gap-4 rounded-2xl border px-4 py-2.5"
             style={{ borderColor: `${act.accent}44`, background: act.soft }}
           >
             <SpeakingBars on={speaking} color={act.accent} />
@@ -212,7 +213,7 @@ export default function Page() {
       </div>
 
       <footer className="shrink-0 rounded-2xl border border-white/10 bg-white/[0.02] p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1 overflow-x-auto">
           <button
             onClick={() => {
               if (atEnd && !playing) {
@@ -221,7 +222,7 @@ export default function Page() {
                 setPlaying(true);
               } else setPlaying((p) => !p);
             }}
-            className="mr-2 rounded-lg border px-3 py-1.5 text-sm font-semibold"
+            className="mr-1.5 shrink-0 rounded-lg border px-3 py-1.5 text-sm font-semibold whitespace-nowrap"
             style={{ borderColor: `${act.accent}55`, background: act.soft, color: act.accent }}
           >
             {atEnd && !playing ? "↻ Replay" : playing ? "❚❚ Pause" : "▶ Play"}
@@ -233,7 +234,7 @@ export default function Page() {
               <button
                 key={s.id}
                 onClick={() => goStep(n)}
-                className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors"
+                className="shrink-0 rounded-lg px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors"
                 style={
                   on
                     ? { background: a.accent, color: "#04081a" }

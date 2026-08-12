@@ -66,7 +66,7 @@ export const STEPS: Step[] = [
   {
     id: "local",
     act: "setup",
-    tab: "Data stays local",
+    tab: "Data local",
     headline: ["The data", "never leaves"],
     title: "CT scans never leave the hospital",
     beats: [
@@ -89,7 +89,7 @@ export const STEPS: Step[] = [
   {
     id: "train",
     act: "learn",
-    tab: "Local training",
+    tab: "Train",
     headline: ["The model", "goes to", "the data"],
     title: "Each hospital trains on its own data",
     beats: [
@@ -106,7 +106,7 @@ export const STEPS: Step[] = [
   {
     id: "upload",
     act: "learn",
-    tab: "Share updates",
+    tab: "Share",
     headline: ["Only the", "learning", "travels"],
     title: "Only encrypted model updates travel",
     beats: [
@@ -149,7 +149,7 @@ export const STEPS: Step[] = [
   {
     id: "return",
     act: "learn",
-    tab: "Global model",
+    tab: "Return",
     headline: ["Everyone gets", "the better", "model"],
     title: "The improved global model goes back",
     beats: [
@@ -265,7 +265,7 @@ export const STEPS: Step[] = [
   {
     id: "pivot",
     act: "beyond",
-    tab: "Same system",
+    tab: "Pivot",
     headline: ["Same system,", "new disease"],
     title: "The same federation retrains itself",
     beats: [
