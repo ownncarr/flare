@@ -1,0 +1,1177 @@
+"use client";
+
+import { INDIA_STATES, project } from "./india";
+import { ACTS, type Step, type StepId } from "./steps";
+
+const W = 1200;
+const H = 720;
+
+/** The map is generated already centred in the stage column. */
+const MAP_DX = 0;
+const STAGE = { x: 250, y: 4, w: 934, h: 712 };
+const STAGE_C = { x: STAGE.x + STAGE.w / 2, y: STAGE.y + STAGE.h / 2 };
+
+const P = (lat: number, lon: number): [number, number] => {
+  const [x, y] = project(lat, lon);
+  return [x + MAP_DX, y];
+};
+
+const HUB = { x: 656, y: 369 };
+const HUB_R = 46;
+
+type Hosp = {
+  id: string;
+  letter: string;
+  city: string;
+  lat: number;
+  lon: number;
+  dx: number;
+  dy: number;
+  anchor: "start" | "end" | "middle";
+};
+
+const HOSPITALS: Hosp[] = [
+  { id: "delhi", letter: "D", city: "Delhi", lat: 28.6139, lon: 77.209, dx: 0, dy: -26, anchor: "middle" },
+  { id: "kolkata", letter: "E", city: "Kolkata", lat: 22.5726, lon: 88.3639, dx: 24, dy: 5, anchor: "start" },
+  { id: "mumbai", letter: "B", city: "Mumbai", lat: 19.076, lon: 72.8777, dx: -24, dy: -6, anchor: "end" },
+  { id: "pune", letter: "A", city: "Pune", lat: 18.5204, lon: 73.8567, dx: -28, dy: 26, anchor: "end" },
+  { id: "chennai", letter: "F", city: "Chennai", lat: 13.0827, lon: 80.2707, dx: 24, dy: 6, anchor: "start" },
+  { id: "blr", letter: "C", city: "Bengaluru", lat: 12.9716, lon: 77.5946, dx: -24, dy: 8, anchor: "end" },
+];
+
+/** Cities that light up when the outbreak spreads — not FLARE clients. */
+const SPREAD: [string, number, number][] = [
+  ["Hyderabad", 17.385, 78.487],
+  ["Ahmedabad", 23.022, 72.571],
+  ["Lucknow", 26.847, 80.947],
+  ["Jaipur", 26.912, 75.787],
+  ["Bhopal", 23.26, 77.41],
+  ["Guwahati", 26.14, 91.74],
+  ["Patna", 25.594, 85.137],
+  ["Nagpur", 21.146, 79.088],
+  ["Indore", 22.72, 75.86],
+  ["Kochi", 9.93, 76.27],
+];
+
+const PINS = HOSPITALS.map((h) => {
+  const [x, y] = P(h.lat, h.lon);
+  return { ...h, x, y };
+});
+
+/** Bowed line from a city pin to the edge of the central hub. */
+function linkPath(p: { x: number; y: number }) {
+  const dx = HUB.x - p.x;
+  const dy = HUB.y - p.y;
+  const L = Math.hypot(dx, dy) || 1;
+  const sx = p.x + (dx / L) * 15;
+  const sy = p.y + (dy / L) * 15;
+  const ex = HUB.x - (dx / L) * (HUB_R + 4);
+  const ey = HUB.y - (dy / L) * (HUB_R + 4);
+  const mx = (sx + ex) / 2 - (dy / L) * 15;
+  const my = (sy + ey) / 2 + (dx / L) * 15;
+  return `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+}
+
+const LINKS = PINS.map((p) => linkPath(p));
+
+/** Map camera per step: [focus x, focus y, zoom]. */
+const MAP_C = { x: 717, y: 360 };
+const CAM: Record<StepId, [number, number, number]> = {
+  join: [MAP_C.x, MAP_C.y, 1],
+  local: [MAP_C.x, MAP_C.y, 1.10],
+  train: [MAP_C.x, MAP_C.y, 1.10],
+  upload: [MAP_C.x, MAP_C.y, 1.04],
+  aggregate: [MAP_C.x, MAP_C.y, 1.10],
+  return: [MAP_C.x, MAP_C.y, 1.04],
+  rounds: [MAP_C.x, MAP_C.y, 0.93],
+  predict: [MAP_C.x, MAP_C.y, 1],
+  explain: [MAP_C.x, MAP_C.y, 1],
+  decide: [MAP_C.x, MAP_C.y, 1],
+  outbreak: [MAP_C.x, MAP_C.y, 1.05],
+  pivot: [MAP_C.x, MAP_C.y, 1.04],
+  timeline: [MAP_C.x, MAP_C.y, 1],
+  beyond: [MAP_C.x, MAP_C.y, 1],
+};
+
+type Tone = "good" | "bad" | "info";
+type Callout = { b: number; slot: "top" | "bottom"; text: string; tone: Tone };
+
+const CALLOUTS: Partial<Record<StepId, Callout[]>> = {
+  join: [
+    { b: 0, slot: "top", text: "6 federated clients · 1 shared model", tone: "info" },
+    { b: 2, slot: "bottom", text: "One hospital alone = not enough scans", tone: "bad" },
+  ],
+  local: [
+    { b: 0, slot: "top", text: "RULE #1 — raw patient data never leaves", tone: "good" },
+    { b: 2, slot: "bottom", text: "No central patient directory anywhere", tone: "bad" },
+  ],
+  train: [{ b: 1, slot: "top", text: "The model travels. The data stays put.", tone: "good" }],
+  upload: [
+    { b: 1, slot: "top", text: "Payload: weights · 0 images · 0 identities", tone: "good" },
+    { b: 2, slot: "bottom", text: "TLS + SecAgg+ — the server sees only the sum", tone: "info" },
+  ],
+  aggregate: [
+    { b: 0, slot: "top", text: "FedAvg = weighted average of 6 updates", tone: "info" },
+    { b: 2, slot: "bottom", text: "Server storage: 0 scans · 0 records", tone: "good" },
+  ],
+  return: [{ b: 1, slot: "bottom", text: "Tier-2 & tier-3 hospitals get the same model", tone: "good" }],
+  rounds: [
+    { b: 1, slot: "top", text: "More regions · more scanners · more variation", tone: "info" },
+    { b: 2, slot: "bottom", text: "Accuracy rises for everyone at once", tone: "good" },
+  ],
+  predict: [{ b: 1, slot: "top", text: "Inference runs on-premise", tone: "good" }],
+  explain: [{ b: 0, slot: "top", text: "Black box → glass box", tone: "info" }],
+  decide: [
+    { b: 1, slot: "top", text: "AI-assisted evidence, not an autonomous diagnosis", tone: "info" },
+    { b: 2, slot: "bottom", text: "Data stayed local. Knowledge travelled.", tone: "good" },
+  ],
+  outbreak: [
+    { b: 1, slot: "top", text: "Same lungs. Same scanners. A disease nobody has seen.", tone: "bad" },
+    { b: 2, slot: "bottom", text: "Centralising data: months of consent and paperwork", tone: "bad" },
+  ],
+  pivot: [
+    { b: 0, slot: "top", text: "No new system — the federation already exists", tone: "good" },
+    { b: 2, slot: "bottom", text: "A working detector in days", tone: "good" },
+  ],
+};
+
+export default function Scene({
+  step,
+  beat,
+  round,
+  accuracy,
+  reduced,
+}: {
+  step: Step;
+  beat: number;
+  round: number;
+  accuracy: number;
+  reduced: boolean;
+}) {
+  const id = step.id;
+  const act = ACTS[step.act];
+  const accent = act.accent;
+
+  const clinical = id === "predict" || id === "explain" || id === "decide";
+  const overlay = clinical || id === "timeline" || id === "beyond";
+  const training = id === "train" || id === "rounds" || id === "pivot";
+  const uplink = id === "upload" || id === "aggregate" || id === "rounds" || id === "pivot";
+  const aggregating = id === "aggregate" || id === "rounds" || id === "pivot";
+  const downlink = id === "return" || id === "rounds";
+  const locking = id === "local";
+  const outbreak = id === "outbreak" || id === "pivot";
+  const busy = training || uplink || aggregating || downlink;
+
+  const [camX, camY, s] = CAM[id];
+  const camera: React.CSSProperties = {
+    transform: `translate(${STAGE_C.x - s * camX}px, ${STAGE_C.y - s * camY}px) scale(${s})`,
+    transformOrigin: "0 0",
+    transformBox: "view-box",
+    transition: reduced ? undefined : "transform 1.2s cubic-bezier(.4,0,.2,1)",
+  };
+
+  const calls = (CALLOUTS[id] ?? []).filter((c) => c.b <= beat);
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="h-auto w-full"
+      role="img"
+      aria-label={`${step.title}. ${step.beats[beat]?.cap ?? ""}`}
+    >
+      <defs>
+        <clipPath id="stage">
+          <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} />
+        </clipPath>
+        <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#101c39" />
+          <stop offset="100%" stopColor="#0a1226" />
+        </linearGradient>
+        <radialGradient id="hubGlow">
+          <stop offset="0%" stopColor={accent} stopOpacity="0.34" />
+          <stop offset="70%" stopColor={accent} stopOpacity="0.05" />
+          <stop offset="100%" stopColor={accent} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="hot">
+          <stop offset="0%" stopColor="#ef4444" stopOpacity="0.9" />
+          <stop offset="55%" stopColor="#f97316" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="cam">
+          <stop offset="0%" stopColor="#ef4444" stopOpacity="0.95" />
+          <stop offset="40%" stopColor="#f97316" stopOpacity="0.7" />
+          <stop offset="72%" stopColor="#facc15" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#facc15" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="wipe" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={accent} stopOpacity="0" />
+          <stop offset="50%" stopColor={accent} stopOpacity="0.20" />
+          <stop offset="100%" stopColor={accent} stopOpacity="0" />
+        </linearGradient>
+        <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+          <path d="M0,0 L9,4.5 L0,9 z" fill="#475569" />
+        </marker>
+      </defs>
+
+      <Gutter step={step} round={round} accuracy={accuracy} reduced={reduced} />
+
+      <g clipPath="url(#stage)">
+        <rect
+          x={STAGE.x}
+          y={STAGE.y}
+          width={STAGE.w}
+          height={STAGE.h}
+          rx={18}
+          fill="rgba(255,255,255,.015)"
+          stroke="rgba(255,255,255,.07)"
+        />
+
+        {/* ---------- the map ---------- */}
+        <g style={{ opacity: overlay ? 0.05 : 1, transition: "opacity .5s ease" }}>
+          <g style={camera}>
+            <g transform={`translate(${MAP_DX} 0)`}>
+              {INDIA_STATES.map((d, i) => (
+                <path
+                  key={i}
+                  d={d}
+                  fill={outbreak ? "rgba(80,20,30,.55)" : "rgba(30,52,94,.5)"}
+                  stroke={outbreak ? "rgba(248,113,113,.28)" : "rgba(125,211,252,.22)"}
+                  strokeWidth={0.6}
+                  style={{ transition: "fill .8s ease, stroke .8s ease" }}
+                />
+              ))}
+            </g>
+
+            {LINKS.map((d, i) => {
+              const live = uplink || downlink;
+              return (
+                <g key={i}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={live ? accent : "rgba(148,163,184,.45)"}
+                    strokeWidth={live ? 2 : 1.2}
+                    strokeDasharray={live ? "5 9" : "3 9"}
+                    className={live && !reduced ? "march" : undefined}
+                    style={{ transition: "stroke .4s ease" }}
+                  />
+                  {!reduced && !live && (
+                    <g>
+                      <animateMotion
+                        dur="6s"
+                        begin={`${i * 0.9}s`}
+                        repeatCount="indefinite"
+                        path={d}
+                        calcMode="linear"
+                        keyPoints="0;1"
+                        keyTimes="0;1"
+                        rotate="0"
+                      />
+                      <circle r={2.6} fill="#7dd3fc" opacity={0.55} />
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* outbreak blooming across the country */}
+            {outbreak &&
+              SPREAD.map(([name, lat, lon], i) => {
+                const [x, y] = P(lat, lon);
+                return (
+                  <g key={name}>
+                    <circle cx={x} cy={y} r={26} fill="url(#hot)" opacity={0.85}>
+                      {!reduced && (
+                        <animate
+                          attributeName="opacity"
+                          values="0.15;0.9;0.15"
+                          dur="3.4s"
+                          begin={`${i * 0.28}s`}
+                          repeatCount="indefinite"
+                        />
+                      )}
+                    </circle>
+                    <circle cx={x} cy={y} r={2.6} fill="#fca5a5" />
+                  </g>
+                );
+              })}
+
+            <Hub
+              accent={accent}
+              aggregating={aggregating}
+              busy={busy}
+              round={round}
+              reduced={reduced}
+            />
+
+            {PINS.map((p, i) => (
+              <Pin
+                key={p.id}
+                p={p}
+                i={i}
+                accent={accent}
+                training={training}
+                locking={locking}
+                outbreak={outbreak}
+                reduced={reduced}
+              />
+            ))}
+
+            {/* encrypted parameter updates: hospital -> hub */}
+            {!reduced &&
+              uplink &&
+              LINKS.map((d, i) => (
+                <g key={`up-${i}-${id}`}>
+                  <animateMotion
+                    dur="2.3s"
+                    begin={`${i * 0.2}s`}
+                    repeatCount="indefinite"
+                    path={d}
+                    calcMode="linear"
+                    keyPoints="0;1"
+                    keyTimes="0;1"
+                    rotate="0"
+                  />
+                  <Packet kind="up" accent={accent} />
+                </g>
+              ))}
+
+            {/* improved global model: hub -> hospital */}
+            {!reduced &&
+              downlink &&
+              LINKS.map((d, i) => (
+                <g key={`dn-${i}-${id}`}>
+                  <animateMotion
+                    dur="2.3s"
+                    begin={`${0.9 + i * 0.2}s`}
+                    repeatCount="indefinite"
+                    path={d}
+                    calcMode="linear"
+                    keyPoints="1;0"
+                    keyTimes="0;1"
+                    rotate="0"
+                  />
+                  <Packet kind="down" accent="#a78bfa" />
+                </g>
+              ))}
+          </g>
+        </g>
+
+        {/* ---------- full-stage overlays ---------- */}
+        {clinical && <ClinicalLane id={id} beat={beat} reduced={reduced} />}
+        {id === "timeline" && <TimelinePanel beat={beat} reduced={reduced} />}
+        {id === "beyond" && <BeyondPanel beat={beat} accent={accent} />}
+
+        {/* ---------- beat callouts ---------- */}
+        {calls.map((c) => (
+          <CalloutPill
+            key={`${id}-${c.b}-${c.slot}`}
+            x={STAGE_C.x}
+            y={c.slot === "top" ? 62 : 668}
+            text={c.text}
+            tone={c.tone}
+          />
+        ))}
+
+        {/* stage-change wipe: you cannot miss that the step moved on */}
+        {!reduced && (
+          <rect
+            key={id}
+            className="wipe"
+            x={STAGE.x}
+            y={STAGE.y}
+            width={STAGE.w}
+            height={STAGE.h}
+            fill="url(#wipe)"
+          />
+        )}
+      </g>
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Gutter({
+  step,
+  round,
+  accuracy,
+  reduced,
+}: {
+  step: Step;
+  round: number;
+  accuracy: number;
+  reduced: boolean;
+}) {
+  const act = ACTS[step.act];
+  const n = STEP_INDEX[step.id] + 1;
+  const chips: [string, string, string][] = [
+    ["HOSPITALS IN FEDERATION", "6", "#e2e8f0"],
+    ["AGGREGATION ROUND", String(round).padStart(2, "0"), act.accent],
+    ["GLOBAL MODEL ACCURACY", `${accuracy}%`, act.accent],
+    ["PATIENT IMAGES SHARED", "0", "#34d399"],
+  ];
+  if (step.act === "beyond") chips.push(["DAYS TO A NEW DETECTOR", "~10", "#fb7185"]);
+
+  return (
+    <g>
+      <rect key={`bar-${step.act}`} className="slam" x={16} y={30} width={48} height={4} rx={2} fill={act.accent} />
+      <text x={16} y={58} fontSize={12.5} fontWeight={800} letterSpacing={2.6} fill={act.accent}>
+        {act.n}
+      </text>
+      <text x={16} y={76} fontSize={11.5} fontWeight={600} letterSpacing={0.6} fill="#94a3b8">
+        {act.name.toUpperCase()}
+      </text>
+
+      {/* the step number, big and in the act colour: the change of stage is the point */}
+      <g key={`n-${step.id}`} className="slam">
+        <text x={14} y={152} fontSize={62} fontWeight={800} fill={act.accent} letterSpacing={-1}>
+          {String(n).padStart(2, "0")}
+        </text>
+      </g>
+
+      <g key={`hl-${step.id}`} className="slam">
+        {step.headline.map((line, i) => (
+          <text key={line} x={16} y={202 + i * 34} fontSize={28} fontWeight={800} fill="#f1f5f9">
+            {line}
+          </text>
+        ))}
+      </g>
+
+      <line x1={16} y1={286} x2={238} y2={286} stroke="rgba(255,255,255,.1)" />
+      <text x={16} y={306} fontSize={11.5} fontWeight={600} letterSpacing={1.4} fill="#64748b">
+        STEP {String(n).padStart(2, "0")} / {TOTAL_STEPS}
+      </text>
+
+      {chips.map(([label, value, color], i) => (
+        <g key={label} transform={`translate(16 ${326 + i * 62})`}>
+          <rect
+            width={222}
+            height={52}
+            rx={11}
+            fill="rgba(255,255,255,.03)"
+            stroke="rgba(255,255,255,.09)"
+          />
+          <text x={14} y={20} fontSize={9} fontWeight={700} letterSpacing={1.2} fill="#64748b">
+            {label}
+          </text>
+          <text x={14} y={42} fontSize={21} fontWeight={800} fill={color}>
+            {value}
+          </text>
+          {label === "PATIENT IMAGES SHARED" && (
+            <text x={208} y={42} textAnchor="end" fontSize={10} fontWeight={700} fill="#34d399">
+              ALWAYS
+            </text>
+          )}
+        </g>
+      ))}
+    </g>
+  );
+}
+
+const STEP_ORDER: StepId[] = [
+  "join",
+  "local",
+  "train",
+  "upload",
+  "aggregate",
+  "return",
+  "rounds",
+  "predict",
+  "explain",
+  "decide",
+  "outbreak",
+  "pivot",
+  "timeline",
+  "beyond",
+];
+const TOTAL_STEPS = STEP_ORDER.length;
+const STEP_INDEX = Object.fromEntries(STEP_ORDER.map((s, i) => [s, i])) as Record<StepId, number>;
+
+/* ------------------------------------------------------------------ */
+
+function Hub({
+  accent,
+  aggregating,
+  busy,
+  round,
+  reduced,
+}: {
+  accent: string;
+  aggregating: boolean;
+  busy: boolean;
+  round: number;
+  reduced: boolean;
+}) {
+  return (
+    <g>
+      <circle cx={HUB.x} cy={HUB.y} r={110} fill="url(#hubGlow)" opacity={aggregating ? 1 : 0.55} />
+      {!reduced && (
+        <circle cx={HUB.x} cy={HUB.y} fill="none" stroke={accent} strokeWidth={1}>
+          <animate attributeName="r" values="58;104" dur="4.4s" repeatCount="indefinite" />
+          <animate attributeName="opacity" values="0.35;0" dur="4.4s" repeatCount="indefinite" />
+        </circle>
+      )}
+      {aggregating && !reduced && (
+        <>
+          <circle
+            cx={HUB.x}
+            cy={HUB.y}
+            r={74}
+            fill="none"
+            stroke={accent}
+            strokeWidth={1.3}
+            strokeDasharray="6 12"
+            opacity={0.7}
+          >
+            <animateTransform
+              attributeName="transform"
+              type="rotate"
+              from={`0 ${HUB.x} ${HUB.y}`}
+              to={`360 ${HUB.x} ${HUB.y}`}
+              dur="8s"
+              repeatCount="indefinite"
+            />
+          </circle>
+          <circle cx={HUB.x} cy={HUB.y} fill="none" stroke={accent} strokeWidth={1.6}>
+            <animate attributeName="r" values="56;98" dur="1.7s" repeatCount="indefinite" />
+            <animate attributeName="opacity" values="0.85;0" dur="1.7s" repeatCount="indefinite" />
+          </circle>
+        </>
+      )}
+
+      <circle
+        cx={HUB.x}
+        cy={HUB.y}
+        r={HUB_R}
+        fill="#081228"
+        stroke={busy ? accent : "rgba(148,163,184,.5)"}
+        strokeWidth={2}
+        style={{ transition: "stroke .4s ease" }}
+      />
+      {[0, 1, 2].map((i) => (
+        <g key={i}>
+          <rect
+            x={HUB.x - 26}
+            y={HUB.y - 25 + i * 16}
+            width={52}
+            height={12}
+            rx={3}
+            fill="#0f2038"
+            stroke="rgba(148,163,184,.3)"
+          />
+          <circle cx={HUB.x - 19} cy={HUB.y - 19 + i * 16} r={2.2} fill={accent}>
+            {!reduced && (
+              <animate
+                attributeName="opacity"
+                values={busy ? "0.2;1;0.2" : "0.2;0.6;0.2"}
+                dur={busy ? "1.1s" : "3s"}
+                begin={`${i * 0.22}s`}
+                repeatCount="indefinite"
+              />
+            )}
+          </circle>
+        </g>
+      ))}
+      <text
+        x={HUB.x}
+        y={HUB.y + 34}
+        textAnchor="middle"
+        fontSize={9}
+        fontWeight={800}
+        letterSpacing={1}
+        fill="#94a3b8"
+      >
+        FedAvg
+      </text>
+
+      <text
+        x={HUB.x}
+        y={HUB.y + 68}
+        textAnchor="middle"
+        fontSize={13}
+        fontWeight={800}
+        letterSpacing={0.8}
+        fill="#e2e8f0"
+        stroke="#04081a"
+        strokeWidth={3.5}
+        paintOrder="stroke"
+      >
+        FLARE CENTRAL SERVER
+      </text>
+      <text
+        x={HUB.x}
+        y={HUB.y + 85}
+        textAnchor="middle"
+        fontSize={10.5}
+        fill="#f87171"
+        fontWeight={600}
+        stroke="#04081a"
+        strokeWidth={3}
+        paintOrder="stroke"
+      >
+        no scans · no records · no directory
+      </text>
+    </g>
+  );
+}
+
+function Pin({
+  p,
+  i,
+  accent,
+  training,
+  locking,
+  outbreak,
+  reduced,
+}: {
+  p: (typeof PINS)[number];
+  i: number;
+  accent: string;
+  training: boolean;
+  locking: boolean;
+  outbreak: boolean;
+  reduced: boolean;
+}) {
+  const ring = outbreak ? "#fb7185" : accent;
+  return (
+    <g className="rise" style={{ animationDelay: `${i * 70}ms` }}>
+      <g opacity={outbreak || training || locking ? 0.55 : 0.25}>
+        <circle
+          cx={p.x}
+          cy={p.y}
+          r={22}
+          fill="none"
+          stroke={ring}
+          strokeWidth={1.2}
+          className={reduced ? undefined : "breathe-soft"}
+          style={{ animationDelay: `${i * 260}ms` }}
+        />
+      </g>
+      {!reduced && (
+        <circle cx={p.x} cy={p.y} fill="none" stroke={ring} strokeWidth={1.4}>
+          <animate attributeName="r" values="14;30" dur="3s" begin={`${i * 0.4}s`} repeatCount="indefinite" />
+          <animate attributeName="opacity" values="0.55;0" dur="3s" begin={`${i * 0.4}s`} repeatCount="indefinite" />
+        </circle>
+      )}
+      <circle cx={p.x} cy={p.y} r={13} fill="#081228" stroke={ring} strokeWidth={2} />
+      <text
+        x={p.x}
+        y={p.y + 4.5}
+        textAnchor="middle"
+        fontSize={12}
+        fontWeight={800}
+        fill={ring}
+      >
+        {p.letter}
+      </text>
+
+      {/* what this hospital is doing right now */}
+      {locking && <LockBadge x={p.x + 17} y={p.y - 17} />}
+      {training && (
+        <g transform={`translate(${p.x + 21} ${p.y - 20})`}>
+          <circle r={14} fill="#081228" stroke={accent} strokeWidth={1.3} opacity={0.95} />
+          <g transform="scale(.72)">
+            <NetGlyph cx={0} cy={0} active reduced={reduced} color={accent} />
+          </g>
+        </g>
+      )}
+
+      <text
+        x={p.x + p.dx}
+        y={p.y + p.dy}
+        textAnchor={p.anchor}
+        fontSize={13}
+        fontWeight={700}
+        fill="#e2e8f0"
+        stroke="#04081a"
+        strokeWidth={3.5}
+        paintOrder="stroke"
+      >
+        {p.city}
+      </text>
+    </g>
+  );
+}
+
+function LockBadge({ x, y }: { x: number; y: number }) {
+  return (
+    <g>
+      <circle cx={x} cy={y} r={10} fill="#062b21" stroke="#34d399" strokeWidth={1.4} />
+      <Lock cx={x} cy={y + 1} scale={0.5} color="#34d399" />
+    </g>
+  );
+}
+
+const TONES: Record<Tone, [string, string, string]> = {
+  good: ["rgba(16,185,129,.16)", "#34d399", "#a7f3d0"],
+  bad: ["rgba(248,113,113,.16)", "#f87171", "#fecaca"],
+  info: ["rgba(56,189,248,.16)", "#38bdf8", "#bae6fd"],
+};
+
+function CalloutPill({ x, y, text, tone }: { x: number; y: number; text: string; tone: Tone }) {
+  const [bg, edge, fg] = TONES[tone];
+  const w = text.length * 8.2 + 62;
+  return (
+    <g transform={`translate(${x - w / 2} ${y - 21})`}>
+      <g className="rise">
+      <rect width={w} height={42} rx={21} fill="#050b1c" opacity={0.94} />
+      <rect width={w} height={42} rx={21} fill={bg} stroke={edge} strokeWidth={1.6} />
+      <circle cx={24} cy={21} r={5.5} fill={edge} className="breathe" />
+      <text x={42} y={27} fontSize={16} fontWeight={700} fill={fg} letterSpacing={0.2}>
+        {text}
+      </text>
+      </g>
+    </g>
+  );
+}
+
+function Lock({ cx, cy, scale = 1, color }: { cx: number; cy: number; scale?: number; color: string }) {
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`}>
+      <path d="M -5 -3 a 5 5 0 0 1 10 0" fill="none" stroke={color} strokeWidth={1.8 / scale ** 0.5} />
+      <rect x={-7} y={-3} width={14} height={11} rx={2.5} fill={color} opacity={0.9} />
+    </g>
+  );
+}
+
+const LAYERS: [number, number[]][] = [
+  [-15, [-11, 0, 11]],
+  [0, [-16, -5.5, 5.5, 16]],
+  [15, [-11, 0, 11]],
+];
+
+function NetGlyph({
+  cx,
+  cy,
+  active,
+  reduced,
+  color = "#38bdf8",
+}: {
+  cx: number;
+  cy: number;
+  active: boolean;
+  reduced: boolean;
+  color?: string;
+}) {
+  const c = active ? color : "#475569";
+  return (
+    <g transform={`translate(${cx} ${cy})`}>
+      {LAYERS.slice(0, -1).map(([lx, ys], li) =>
+        ys.map((y1) =>
+          LAYERS[li + 1][1].map((y2) => (
+            <line
+              key={`${li}-${y1}-${y2}`}
+              x1={lx}
+              y1={y1}
+              x2={LAYERS[li + 1][0]}
+              y2={y2}
+              stroke={c}
+              strokeWidth={active ? 0.9 : 0.6}
+              opacity={0.5}
+            >
+              {active && !reduced && (
+                <animate
+                  attributeName="opacity"
+                  values="0.15;0.95;0.15"
+                  dur="1.5s"
+                  begin={`${((y1 + y2 + 40) % 12) * 0.12}s`}
+                  repeatCount="indefinite"
+                />
+              )}
+            </line>
+          )),
+        ),
+      )}
+      {LAYERS.map(([lx, ys]) => ys.map((y) => <circle key={`${lx}-${y}`} cx={lx} cy={y} r={2.4} fill={c} />))}
+    </g>
+  );
+}
+
+function Packet({ kind, accent }: { kind: "up" | "down"; accent: string }) {
+  const up = kind === "up";
+  return (
+    <g>
+      <circle r={17} fill={accent} opacity={0.14} />
+      <rect x={-16} y={-11} width={32} height={22} rx={7} fill="#071427" stroke={accent} strokeWidth={1.4} />
+      {up ? (
+        <Lock cx={0} cy={0} scale={0.58} color={accent} />
+      ) : (
+        <g fill={accent}>
+          <circle cx={-6.5} cy={0} r={2.1} />
+          <circle cx={0} cy={-3.8} r={2.1} />
+          <circle cx={0} cy={3.8} r={2.1} />
+          <circle cx={6.5} cy={0} r={2.1} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+const STATIONS = [343, 530, 717, 904, 1091];
+const SW = 84; // station half-width
+
+function ClinicalLane({ id, beat, reduced }: { id: StepId; beat: number; reduced: boolean }) {
+  const lit = id === "predict" ? Math.min(3, beat + 1) : id === "explain" ? 4 : 5;
+  const on = (i: number) => (i < lit ? 1 : 0.16);
+
+  return (
+    <g className="fade">
+      <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.93)" />
+      <text x={STAGE_C.x} y={128} textAnchor="middle" fontSize={13.5} fontWeight={700} fill="#34d399">
+        INSIDE ONE HOSPITAL — nothing below leaves the building
+      </text>
+
+      {STATIONS.slice(0, -1).map((x, i) => (
+        <line
+          key={x}
+          x1={x + SW + 6}
+          y1={340}
+          x2={STATIONS[i + 1] - SW - 6}
+          y2={340}
+          stroke="#475569"
+          strokeWidth={1.6}
+          markerEnd="url(#arrow)"
+          opacity={on(i + 1)}
+          style={{ transition: "opacity .5s ease" }}
+        />
+      ))}
+
+      {STATIONS.map((x, i) => (
+        <g key={x} opacity={on(i)} style={{ transition: "opacity .5s ease" }}>
+          <rect
+            x={x - SW}
+            y={250}
+            width={SW * 2}
+            height={180}
+            rx={16}
+            fill="url(#card)"
+            stroke={i < lit ? "rgba(52,211,153,.5)" : "rgba(255,255,255,.10)"}
+          />
+          {i === lit - 1 && !reduced && (
+            <rect
+              x={x - SW - 5}
+              y={245}
+              width={SW * 2 + 10}
+              height={190}
+              rx={20}
+              fill="none"
+              stroke="#34d399"
+              strokeWidth={1.4}
+              className="breathe"
+            />
+          )}
+        </g>
+      ))}
+
+      {/* 1 · the CT arrives from local PACS */}
+      <g opacity={on(0)} transform={`translate(${STATIONS[0]} 340)`}>
+        <circle r={64} fill="#060d1e" stroke="rgba(125,211,252,.25)" />
+        <g transform="scale(.92)">
+          <Lungs />
+        </g>
+        {!reduced && (
+          <line x1={-62} x2={62} y1={-60} y2={-60} stroke="#7dd3fc" strokeWidth={1.4} opacity={0.6}>
+            <animate attributeName="y1" values="-60;60;-60" dur="3.2s" repeatCount="indefinite" />
+            <animate attributeName="y2" values="-60;60;-60" dur="3.2s" repeatCount="indefinite" />
+          </line>
+        )}
+      </g>
+
+      {/* 2 · the local model */}
+      <g opacity={on(1)} transform={`translate(${STATIONS[1]} 336)`}>
+        <g transform="scale(1.9)">
+          <NetGlyph cx={0} cy={0} active reduced={reduced} color="#34d399" />
+        </g>
+        <Lock cx={0} cy={56} scale={0.75} color="#34d399" />
+      </g>
+
+      {/* 3 · risk score */}
+      <g opacity={on(2)} transform={`translate(${STATIONS[2]} 0)`}>
+        <RiskGauge lit={lit >= 3} />
+      </g>
+
+      {/* 4 · Grad-CAM */}
+      <g opacity={on(3)} transform={`translate(${STATIONS[3]} 340)`}>
+        <circle r={64} fill="#060d1e" stroke="rgba(125,211,252,.25)" />
+        <g transform="scale(.92)">
+          <Lungs />
+        </g>
+        {lit >= 4 && (
+          <>
+            <circle cx={17} cy={-5} r={25} fill="url(#cam)" className={reduced ? undefined : "bloom"} />
+            <circle cx={17} cy={-5} r={12} fill="none" stroke="#fecaca" strokeWidth={1.4} strokeDasharray="3 4" />
+          </>
+        )}
+      </g>
+
+      {/* 5 · the radiologist */}
+      <g opacity={on(4)} transform={`translate(${STATIONS[4]} 340)`}>
+        <g stroke="#7dd3fc" strokeWidth={2} fill="none">
+          <circle cx={-22} cy={-30} r={13} />
+          <path d="M -46 8 a 24 24 0 0 1 48 0" />
+        </g>
+        <rect x={4} y={-26} width={52} height={68} rx={8} fill="#0a1730" stroke="rgba(255,255,255,.18)" />
+        {[0, 1, 2, 3].map((i) => (
+          <line
+            key={i}
+            x1={13}
+            y1={-12 + i * 12}
+            x2={47}
+            y2={-12 + i * 12}
+            stroke="rgba(148,163,184,.55)"
+            strokeWidth={1.4}
+          />
+        ))}
+        <path
+          d="M 16 34 l 7 7 l 14 -16"
+          fill="none"
+          stroke="#34d399"
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
+
+      {[
+        ["New CT scan", "read from local PACS"],
+        ["FLARE model", "on-premise inference"],
+        ["Lung cancer risk", "score with confidence"],
+        ["Grad-CAM heatmap", "regions that drove it"],
+        ["Radiologist decides", "AI-assisted, not autonomous"],
+      ].map(([t, s], i) => (
+        <g key={t} opacity={on(i)} style={{ transition: "opacity .5s ease" }}>
+          <text x={STATIONS[i]} y={466} textAnchor="middle" fontSize={13.5} fontWeight={700} fill="#e2e8f0">
+            {t}
+          </text>
+          <text x={STATIONS[i]} y={484} textAnchor="middle" fontSize={11} fill="#94a3b8">
+            {s}
+          </text>
+        </g>
+      ))}
+
+      <text x={STAGE_C.x} y={556} textAnchor="middle" fontSize={12.5} fill="#94a3b8">
+        Patient history stays with the hospital — pulled only with consent via ABDM / ABHA, never from
+        a central store.
+      </text>
+    </g>
+  );
+}
+
+function Lungs() {
+  return (
+    <g fill="none" stroke="#7dd3fc" strokeWidth={2.2} strokeLinejoin="round" opacity={0.9}>
+      <path d="M0,-46 v22" />
+      <path d="M-10,-46 h20" />
+      <path d="M-2,-24 C -22,-20 -36,2 -36,26 C -36,42 -24,50 -14,42 C -5,35 -2,16 -2,-2 Z" />
+      <path d="M2,-24 C 22,-20 36,2 36,26 C 36,42 24,50 14,42 C 5,35 2,16 2,-2 Z" />
+    </g>
+  );
+}
+
+function RiskGauge({ lit }: { lit: boolean }) {
+  const gy = 352;
+  const R = 46;
+  const len = Math.PI * R;
+  const v = 0.87;
+  const arc = `M ${-R} ${gy} A ${R} ${R} 0 0 1 ${R} ${gy}`;
+  return (
+    <g>
+      <path d={arc} fill="none" stroke="rgba(148,163,184,.22)" strokeWidth={11} strokeLinecap="round" />
+      <path
+        d={arc}
+        fill="none"
+        stroke="#f97316"
+        strokeWidth={11}
+        strokeLinecap="round"
+        strokeDasharray={len}
+        strokeDashoffset={lit ? len - len * v : len}
+      >
+        {lit && (
+          <animate attributeName="stroke-dashoffset" from={len} to={len - len * v} dur="1.3s" fill="freeze" />
+        )}
+      </path>
+      <g>
+        {lit && (
+          <animateTransform
+            attributeName="transform"
+            type="rotate"
+            from={`-90 0 ${gy}`}
+            to={`${(v - 0.5) * 180} 0 ${gy}`}
+            dur="1.3s"
+            fill="freeze"
+          />
+        )}
+        <line x1={0} y1={gy} x2={0} y2={gy - R + 12} stroke="#fbbf24" strokeWidth={3} strokeLinecap="round" />
+      </g>
+      <circle cx={0} cy={gy} r={4.5} fill="#fbbf24" />
+      <text x={0} y={gy + 32} textAnchor="middle" fontSize={26} fontWeight={800} fill="#fbbf24">
+        0.87
+      </text>
+      <text x={0} y={gy + 50} textAnchor="middle" fontSize={11} fontWeight={700} fill="#f87171">
+        HIGH RISK
+      </text>
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+const PHASES: [string, string, number, number][] = [
+  ["WEEKS 1–2", "First unusual cases", 290, 470],
+  ["WEEKS 3–6", "More hospitals join", 470, 650],
+  ["WEEKS 6–12", "Peak · triage support", 650, 900],
+  ["POST-PEAK", "Recovery planning", 900, 1150],
+];
+
+const CURVE =
+  "M 290 520 C 420 518, 470 498, 540 462 C 610 424, 640 318, 700 318 C 762 318, 800 400, 862 448 C 932 494, 1050 516, 1150 520";
+
+/** x where the marker sits for each beat, tracking the curve. */
+const MARKS: [number, number][] = [
+  [380, 519],
+  [540, 462],
+  [700, 318],
+  [1040, 512],
+];
+
+function TimelinePanel({ beat, reduced }: { beat: number; reduced: boolean }) {
+  const b = Math.min(beat, MARKS.length - 1);
+  return (
+    <g className="fade">
+      <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.95)" />
+      <text x={STAGE_C.x} y={116} textAnchor="middle" fontSize={13.5} fontWeight={700} fill="#fb7185">
+        AN OUTBREAK ON FLARE&apos;S CLOCK — the model improves while the curve is still rising
+      </text>
+
+      {PHASES.map(([label, sub, x0, x1], i) => (
+        <g key={label} opacity={i <= b ? 1 : 0.28} style={{ transition: "opacity .5s ease" }}>
+          <rect
+            x={x0}
+            y={170}
+            width={x1 - x0 - 8}
+            height={370}
+            rx={12}
+            fill={i === b ? "rgba(251,113,133,.09)" : "rgba(255,255,255,.02)"}
+            stroke={i === b ? "rgba(251,113,133,.45)" : "rgba(255,255,255,.07)"}
+          />
+          <text x={(x0 + x1) / 2 - 3} y={198} textAnchor="middle" fontSize={12.5} fontWeight={800} letterSpacing={1.2} fill="#fb7185">
+            {label}
+          </text>
+          <text x={(x0 + x1) / 2 - 3} y={218} textAnchor="middle" fontSize={11.5} fill="#94a3b8">
+            {sub}
+          </text>
+        </g>
+      ))}
+
+      <path d={CURVE} fill="none" stroke="rgba(251,113,133,.35)" strokeWidth={3} />
+      <path
+        d={CURVE}
+        fill="none"
+        stroke="#fb7185"
+        strokeWidth={3.5}
+        strokeDasharray={1400}
+        strokeDashoffset={1400 - ((b + 1) / MARKS.length) * 1400}
+        style={{ transition: "stroke-dashoffset 1s ease" }}
+      />
+      <line x1={290} y1={520} x2={1150} y2={520} stroke="rgba(148,163,184,.3)" strokeWidth={1.2} />
+      <text x={290} y={542} fontSize={11} fill="#64748b">
+        outbreak begins
+      </text>
+      <text x={1150} y={542} textAnchor="end" fontSize={11} fill="#64748b">
+        cases subside
+      </text>
+
+      <g transform={`translate(${MARKS[b][0]} ${MARKS[b][1]})`}>
+        <g key={b} className="rise">
+          <circle r={16} fill="#fb7185" opacity={0.2} />
+          <circle r={7} fill="#fb7185" stroke="#04081a" strokeWidth={2} />
+        </g>
+      </g>
+
+      {[
+        "Each aggregation round happens while the outbreak is still growing.",
+        "No hospital ever ships a patient scan to anybody.",
+      ].map((t, i) => (
+        <text key={t} x={STAGE_C.x} y={598 + i * 24} textAnchor="middle" fontSize={13} fill="#94a3b8">
+          {t}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+const DISEASES: [string, string][] = [
+  ["Lung cancer", "early nodule detection"],
+  ["COVID-like disease", "emerging respiratory illness"],
+  ["TB & pneumonia", "high-burden screening"],
+  ["Other imaging", "brain, cardiac, bone"],
+  ["Rare disease", "too few cases in any one site"],
+  ["Public health", "population-level signals"],
+];
+
+function BeyondPanel({ beat, accent }: { beat: number; accent: string }) {
+  const shown = beat >= 1;
+  return (
+    <g className="fade">
+      <rect x={STAGE.x} y={STAGE.y} width={STAGE.w} height={STAGE.h} rx={18} fill="rgba(4,8,24,.95)" />
+      <text x={STAGE_C.x} y={112} textAnchor="middle" fontSize={15} fontWeight={800} letterSpacing={0.8} fill={accent}>
+        ONE FEDERATED INFRASTRUCTURE — MANY DISEASES
+      </text>
+
+      {DISEASES.map(([t, s], i) => {
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const x = 270 + col * 302;
+        const y = 158 + row * 126;
+        return (
+          <g
+            key={t}
+            className={shown ? "rise" : undefined}
+            style={{ animationDelay: `${i * 90}ms`, opacity: shown ? undefined : 0.12 }}
+          >
+            <rect width={290} height={106} rx={14} x={x} y={y} fill="url(#card)" stroke="rgba(251,113,133,.35)" />
+            <circle cx={x + 32} cy={y + 36} r={12} fill="none" stroke={accent} strokeWidth={1.8} />
+            <circle cx={x + 32} cy={y + 36} r={4.5} fill={accent} />
+            <text x={x + 56} y={y + 35} fontSize={16} fontWeight={800} fill="#f1f5f9">
+              {t}
+            </text>
+            <text x={x + 56} y={y + 55} fontSize={11.5} fill="#94a3b8">
+              {s}
+            </text>
+            <text x={x + 20} y={y + 86} fontSize={10.5} fontWeight={700} letterSpacing={0.8} fill="#34d399">
+              SAME FEDERATION · SAME PRIVACY
+            </text>
+          </g>
+        );
+      })}
+
+      <g transform={`translate(270 428)`}>
+        <rect width={894} height={66} rx={14} fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.1)" />
+        <text x={20} y={26} fontSize={10} fontWeight={700} letterSpacing={1.4} fill="#64748b">
+          BUILT ONCE
+        </text>
+        <text x={20} y={48} fontSize={14} fontWeight={700} fill="#e2e8f0">
+          Flower · PyTorch · MONAI · Captum · FastAPI · PostgreSQL · Docker · MLflow
+        </text>
+      </g>
+
+      {beat >= 2 && (
+        <text
+          key="tagline"
+          className="slam"
+          x={STAGE_C.x}
+          y={562}
+          textAnchor="middle"
+          fontSize={27}
+          fontWeight={800}
+          fill={accent}
+        >
+          Built for India. Built on privacy. Built for better outcomes.
+        </text>
+      )}
+    </g>
+  );
+}
