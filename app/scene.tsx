@@ -10,12 +10,32 @@ import { ACTS, type Step, type StepId } from "./steps";
  *  is recomputed from the measured aspect, so the scene never letterboxes. */
 const H = 636;
 const DESIGN_W = 1120;
-const GUTTER_W = 192;
+/** Left text column and right counter column are fixed; the extra width a wide
+ *  screen brings is split evenly around the map, so the three columns stay
+ *  balanced instead of the map floating in one oversized panel. */
+const GUTTER_W = 232;
+const STAT_W = 208;
 
 /** The map is generated already centred in the stage column. */
 const MAP_DX = 0;
 const STAGE = { x: GUTTER_W, y: 4, w: DESIGN_W - GUTTER_W - 8, h: 628 };
 const STAGE_C = { x: STAGE.x + STAGE.w / 2, y: STAGE.y + STAGE.h / 2 };
+
+/** Columns for a given viewBox width. */
+function columns(vw: number) {
+  const x0 = GUTTER_W + 16;
+  const x1 = vw - 12;
+  const statX = x1 - STAT_W;
+  return {
+    x0,
+    x1,
+    statX,
+    // the map centres in the space left of the counter column
+    mapC: x0 + (x1 - x0 - STAT_W) / 2,
+    // overlays use the whole band, counters included
+    panelC: (x0 + x1) / 2,
+  };
+}
 
 const P = (lat: number, lon: number): [number, number] => {
   const [x, y] = project(lat, lon);
@@ -210,9 +230,10 @@ function Stage({
 
   const calls = (CALLOUTS[id] ?? []).filter((c) => c.b <= beat);
 
-  // the stage soaks up every pixel the gutter does not need
-  const sb = { x: GUTTER_W, y: STAGE.y, w: vw - GUTTER_W - 8, h: STAGE.h };
-  const dx = sb.x + sb.w / 2 - STAGE_C.x;
+  const col = columns(vw);
+  const sb = { x: col.x0, y: STAGE.y, w: col.x1 - col.x0, h: STAGE.h };
+  const dx = col.mapC - STAGE_C.x; // map layer
+  const ox = col.panelC - STAGE_C.x; // overlay layer
 
   return (
     <svg
@@ -255,20 +276,11 @@ function Stage({
         </marker>
       </defs>
 
-      <Gutter step={step} round={round} accuracy={accuracy} reduced={reduced} />
+      <Gutter step={step} />
+      {!overlay && <StatColumn step={step} round={round} accuracy={accuracy} x={col.statX} />}
 
       <g clipPath="url(#stage)">
-        <rect
-          x={sb.x}
-          y={sb.y}
-          width={sb.w}
-          height={sb.h}
-          rx={18}
-          fill="rgba(255,255,255,.015)"
-          stroke="rgba(255,255,255,.07)"
-        />
-
-        {/* everything drawn in design space is recentred in the real stage */}
+        {/* the map layer is centred in the band left of the counter column */}
         <g transform={`translate(${dx.toFixed(1)} 0)`}>
 
         {/* ---------- the map ---------- */}
@@ -402,23 +414,25 @@ function Stage({
           </g>
         </g>
 
-        {/* ---------- full-stage overlays ---------- */}
-        {clinical && <ClinicalLane id={id} beat={beat} reduced={reduced} />}
-        {id === "timeline" && <TimelinePanel beat={beat} reduced={reduced} />}
-        {id === "beyond" && <BeyondPanel beat={beat} accent={accent} />}
+        </g>
+
+        {/* ---------- full-band overlays ---------- */}
+        <g transform={`translate(${ox.toFixed(1)} 0)`}>
+          {clinical && <ClinicalLane id={id} beat={beat} reduced={reduced} />}
+          {id === "timeline" && <TimelinePanel beat={beat} reduced={reduced} />}
+          {id === "beyond" && <BeyondPanel beat={beat} accent={accent} />}
+        </g>
 
         {/* ---------- beat callouts ---------- */}
         {calls.map((c) => (
           <CalloutPill
             key={`${id}-${c.b}-${c.slot}`}
-            x={STAGE_C.x}
+            x={overlay ? STAGE_C.x + ox : STAGE_C.x + dx}
             y={c.slot === "top" ? 56 : 588}
             text={c.text}
             tone={c.tone}
           />
         ))}
-
-        </g>
 
         {/* stage-change wipe: you cannot miss that the step moved on */}
         {!reduced && (
@@ -439,19 +453,55 @@ function Stage({
 
 /* ------------------------------------------------------------------ */
 
-function Gutter({
+function Gutter({ step }: { step: Step }) {
+  const act = ACTS[step.act];
+  const n = STEP_INDEX[step.id] + 1;
+
+  return (
+    <g>
+      <rect key={`bar-${step.act}`} className="slam" x={14} y={34} width={54} height={4} rx={2} fill={act.accent} />
+      <text x={14} y={66} fontSize={13} fontWeight={800} letterSpacing={2.6} fill={act.accent}>
+        {act.n}
+      </text>
+      <text x={14} y={86} fontSize={11.5} fontWeight={600} letterSpacing={0.6} fill="#94a3b8">
+        {act.name.toUpperCase()}
+      </text>
+
+      {/* the step number, big and in the act colour: the change of stage is the point */}
+      <g key={`n-${step.id}`} className="slam">
+        <text x={11} y={186} fontSize={76} fontWeight={800} fill={act.accent} letterSpacing={-2}>
+          {String(n).padStart(2, "0")}
+        </text>
+      </g>
+
+      <g key={`hl-${step.id}`} className="slam">
+        {step.headline.map((line, i) => (
+          <text key={line} x={14} y={244 + i * 36} fontSize={29} fontWeight={800} fill="#f1f5f9">
+            {line}
+          </text>
+        ))}
+      </g>
+
+      <line x1={14} y1={382} x2={GUTTER_W - 16} y2={382} stroke="rgba(255,255,255,.1)" />
+      <text x={14} y={406} fontSize={11.5} fontWeight={600} letterSpacing={1.4} fill="#64748b">
+        STEP {String(n).padStart(2, "0")} / {TOTAL_STEPS}
+      </text>
+    </g>
+  );
+}
+
+function StatColumn({
   step,
   round,
   accuracy,
-  reduced,
+  x,
 }: {
   step: Step;
   round: number;
   accuracy: number;
-  reduced: boolean;
+  x: number;
 }) {
   const act = ACTS[step.act];
-  const n = STEP_INDEX[step.id] + 1;
   const chips: [string, string, string][] = [
     ["HOSPITALS IN FEDERATION", "6", "#e2e8f0"],
     ["AGGREGATION ROUND", String(round).padStart(2, "0"), act.accent],
@@ -460,53 +510,30 @@ function Gutter({
   ];
   if (step.act === "beyond") chips.push(["DAYS TO A NEW DETECTOR", "~10", "#fb7185"]);
 
+  const top = (H - (chips.length * 62 - 12)) / 2;
+
   return (
     <g>
-      <rect key={`bar-${step.act}`} className="slam" x={12} y={28} width={44} height={4} rx={2} fill={act.accent} />
-      <text x={12} y={56} fontSize={12} fontWeight={800} letterSpacing={2.4} fill={act.accent}>
-        {act.n}
+      <text x={x + 14} y={top - 20} fontSize={9.5} fontWeight={800} letterSpacing={1.8} fill="#475569">
+        LIVE
       </text>
-      <text x={12} y={74} fontSize={11} fontWeight={600} letterSpacing={0.5} fill="#94a3b8">
-        {act.name.toUpperCase()}
-      </text>
-
-      {/* the step number, big and in the act colour: the change of stage is the point */}
-      <g key={`n-${step.id}`} className="slam">
-        <text x={10} y={144} fontSize={56} fontWeight={800} fill={act.accent} letterSpacing={-1}>
-          {String(n).padStart(2, "0")}
-        </text>
-      </g>
-
-      <g key={`hl-${step.id}`} className="slam">
-        {step.headline.map((line, i) => (
-          <text key={line} x={12} y={190 + i * 32} fontSize={25} fontWeight={800} fill="#f1f5f9">
-            {line}
-          </text>
-        ))}
-      </g>
-
-      <line x1={12} y1={266} x2={180} y2={266} stroke="rgba(255,255,255,.1)" />
-      <text x={12} y={286} fontSize={11} fontWeight={600} letterSpacing={1.4} fill="#64748b">
-        STEP {String(n).padStart(2, "0")} / {TOTAL_STEPS}
-      </text>
-
       {chips.map(([label, value, color], i) => (
-        <g key={label} transform={`translate(12 ${304 + i * 58})`}>
+        <g key={label} transform={`translate(${x} ${top + i * 62})`}>
           <rect
-            width={168}
+            width={STAT_W}
             height={50}
             rx={11}
             fill="rgba(255,255,255,.03)"
             stroke="rgba(255,255,255,.09)"
           />
-          <text x={12} y={19} fontSize={8.5} fontWeight={700} letterSpacing={1} fill="#64748b">
+          <text x={14} y={20} fontSize={9} fontWeight={700} letterSpacing={1.1} fill="#64748b">
             {label}
           </text>
-          <text x={12} y={40} fontSize={19} fontWeight={800} fill={color}>
+          <text x={14} y={41} fontSize={20} fontWeight={800} fill={color}>
             {value}
           </text>
           {label === "PATIENT IMAGES SHARED" && (
-            <text x={156} y={40} textAnchor="end" fontSize={9} fontWeight={700} fill="#34d399">
+            <text x={STAT_W - 14} y={41} textAnchor="end" fontSize={9} fontWeight={700} fill="#34d399">
               ALWAYS
             </text>
           )}
