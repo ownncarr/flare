@@ -24,9 +24,17 @@ const MAP_DX = 0;
 const STAGE = { x: GUTTER_W, y: 4, w: DESIGN_W - GUTTER_W - 8, h: 628 };
 const STAGE_C = { x: STAGE.x + STAGE.w / 2, y: STAGE.y + STAGE.h / 2 };
 
-/** Natural size of the design-space content, used to fit it into the real band. */
-const MAP_ART = { w: 560, cx: STAGE.x + STAGE.w / 2, cy: 318 };
-const OVERLAY_ART = { w: 920, h: 480, cx: STAGE.x + STAGE.w / 2, cy: 295 };
+/** Measured bounds of each piece of design-space art: what actually has ink in it.
+ *  Everything is authored around x=652, which is NOT the stage centre - centring on
+ *  the stage instead pushes every panel to the left. */
+const ART_CX = 652;
+const MAP_ART = { w: 560, cx: ART_CX, cy: 318 };
+const OVERLAY_ART = {
+  clinical: { w: 900, h: 400, cx: ART_CX, cy: 285 },
+  timeline: { w: 840, h: 456, cx: ART_CX, cy: 310 },
+  beyond: { w: 888, h: 412, cx: ART_CX, cy: 284 },
+} as const;
+type ArtKey = keyof typeof OVERLAY_ART;
 
 /** Work out the three columns, and how much the centre art must scale to fit. */
 function columns(vw: number, overlay: boolean) {
@@ -53,9 +61,13 @@ function columns(vw: number, overlay: boolean) {
     // only ever shrink the map: it already fills the band's height
     mapK: Math.min(1, (mapBand - 36) / MAP_ART.w),
     panelCx: x0 + band / 2,
-    // overlays may also grow, up to the height the band allows
-    overlayK: Math.max(0.55, Math.min(band / OVERLAY_ART.w, STAGE.h / OVERLAY_ART.h)),
   };
+}
+
+/** Scale that fills the band with a panel, keeping a little air at the edges. */
+function overlayFit(band: number, key: ArtKey) {
+  const a = OVERLAY_ART[key];
+  return Math.max(0.55, Math.min((band - 36) / a.w, (STAGE.h - 24) / a.h));
 }
 
 const P = (lat: number, lon: number): [number, number] => {
@@ -254,7 +266,10 @@ function Stage({
   const col = columns(vw, overlay);
   const sb = { x: col.x0, y: STAGE.y, w: col.band, h: STAGE.h };
   const fitMap = `translate(${col.mapCx.toFixed(1)} ${MAP_ART.cy}) scale(${col.mapK.toFixed(3)}) translate(${-MAP_ART.cx} ${-MAP_ART.cy})`;
-  const fitOverlay = `translate(${col.panelCx.toFixed(1)} ${STAGE_C.y}) scale(${col.overlayK.toFixed(3)}) translate(${-OVERLAY_ART.cx} ${-OVERLAY_ART.cy})`;
+  const artKey: ArtKey = clinical ? "clinical" : id === "timeline" ? "timeline" : "beyond";
+  const art = OVERLAY_ART[artKey];
+  const overlayK = overlayFit(col.band, artKey);
+  const fitOverlay = `translate(${col.panelCx.toFixed(1)} ${STAGE_C.y}) scale(${overlayK.toFixed(3)}) translate(${-art.cx} ${-art.cy})`;
 
   return (
     <svg
