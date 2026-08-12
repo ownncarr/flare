@@ -21,19 +21,32 @@ const MAP_DX = 0;
 const STAGE = { x: GUTTER_W, y: 4, w: DESIGN_W - GUTTER_W - 8, h: 628 };
 const STAGE_C = { x: STAGE.x + STAGE.w / 2, y: STAGE.y + STAGE.h / 2 };
 
-/** Columns for a given viewBox width. */
-function columns(vw: number) {
+/** Natural size of the design-space content, used to fit it into the real band. */
+const MAP_ART = { w: 560, cx: STAGE.x + STAGE.w / 2, cy: 318 };
+const OVERLAY_ART = { w: 920, h: 480, cx: STAGE.x + STAGE.w / 2, cy: 295 };
+
+/** Work out the three columns, and how much the centre art must scale to fit. */
+function columns(vw: number, overlay: boolean) {
   const x0 = GUTTER_W + 16;
   const x1 = vw - 12;
-  const statX = x1 - STAT_W;
+  const band = x1 - x0;
+
+  // on a narrow band the counters give way so the map keeps its room
+  const stats = !overlay && band >= 720;
+  const mapBand = band - (stats ? STAT_W : 0);
+
   return {
     x0,
     x1,
-    statX,
-    // the map centres in the space left of the counter column
-    mapC: x0 + (x1 - x0 - STAT_W) / 2,
-    // overlays use the whole band, counters included
-    panelC: (x0 + x1) / 2,
+    band,
+    stats,
+    statX: x1 - STAT_W,
+    mapCx: x0 + mapBand / 2,
+    // only ever shrink the map: it already fills the band's height
+    mapK: Math.min(1, (mapBand - 40) / MAP_ART.w),
+    panelCx: x0 + band / 2,
+    // overlays may also grow, up to the height the band allows
+    overlayK: Math.max(0.55, Math.min(band / OVERLAY_ART.w, STAGE.h / OVERLAY_ART.h)),
   };
 }
 
@@ -230,10 +243,10 @@ function Stage({
 
   const calls = (CALLOUTS[id] ?? []).filter((c) => c.b <= beat);
 
-  const col = columns(vw);
-  const sb = { x: col.x0, y: STAGE.y, w: col.x1 - col.x0, h: STAGE.h };
-  const dx = col.mapC - STAGE_C.x; // map layer
-  const ox = col.panelC - STAGE_C.x; // overlay layer
+  const col = columns(vw, overlay);
+  const sb = { x: col.x0, y: STAGE.y, w: col.band, h: STAGE.h };
+  const fitMap = `translate(${col.mapCx.toFixed(1)} ${MAP_ART.cy}) scale(${col.mapK.toFixed(3)}) translate(${-MAP_ART.cx} ${-MAP_ART.cy})`;
+  const fitOverlay = `translate(${col.panelCx.toFixed(1)} ${OVERLAY_ART.cy}) scale(${col.overlayK.toFixed(3)}) translate(${-OVERLAY_ART.cx} ${-OVERLAY_ART.cy})`;
 
   return (
     <svg
@@ -277,11 +290,11 @@ function Stage({
       </defs>
 
       <Gutter step={step} />
-      {!overlay && <StatColumn step={step} round={round} accuracy={accuracy} x={col.statX} />}
+      {col.stats && <StatColumn step={step} round={round} accuracy={accuracy} x={col.statX} />}
 
       <g clipPath="url(#stage)">
-        {/* the map layer is centred in the band left of the counter column */}
-        <g transform={`translate(${dx.toFixed(1)} 0)`}>
+        {/* the map layer is centred and scaled into the band it actually gets */}
+        <g transform={fitMap}>
 
         {/* ---------- the map ---------- */}
         <g style={{ opacity: overlay ? 0.05 : 1, transition: "opacity .5s ease" }}>
@@ -417,7 +430,7 @@ function Stage({
         </g>
 
         {/* ---------- full-band overlays ---------- */}
-        <g transform={`translate(${ox.toFixed(1)} 0)`}>
+        <g transform={fitOverlay}>
           {clinical && <ClinicalLane id={id} beat={beat} reduced={reduced} />}
           {id === "timeline" && <TimelinePanel beat={beat} reduced={reduced} />}
           {id === "beyond" && <BeyondPanel beat={beat} accent={accent} />}
@@ -427,7 +440,7 @@ function Stage({
         {calls.map((c) => (
           <CalloutPill
             key={`${id}-${c.b}-${c.slot}`}
-            x={overlay ? STAGE_C.x + ox : STAGE_C.x + dx}
+            x={overlay ? col.panelCx : col.mapCx}
             y={c.slot === "top" ? 56 : 588}
             text={c.text}
             tone={c.tone}
