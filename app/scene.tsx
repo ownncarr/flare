@@ -15,6 +15,9 @@ const DESIGN_W = 1120;
  *  balanced instead of the map floating in one oversized panel. */
 const GUTTER_W = 232;
 const STAT_W = 208;
+/** On a narrow viewBox the side columns shrink (and scale their contents) so the
+ *  centre keeps its room, rather than the middle taking the whole squeeze. */
+const sideScale = (vw: number) => Math.max(0.78, Math.min(1, vw / 1240));
 
 /** The map is generated already centred in the stage column. */
 const MAP_DX = 0;
@@ -27,23 +30,28 @@ const OVERLAY_ART = { w: 920, h: 480, cx: STAGE.x + STAGE.w / 2, cy: 295 };
 
 /** Work out the three columns, and how much the centre art must scale to fit. */
 function columns(vw: number, overlay: boolean) {
-  const x0 = GUTTER_W + 16;
+  const k = sideScale(vw);
+  const gutter = GUTTER_W * k;
+  const stat = STAT_W * k;
+  const x0 = gutter + 16;
   const x1 = vw - 12;
   const band = x1 - x0;
 
   // on a narrow band the counters give way so the map keeps its room
-  const stats = !overlay && band >= 720;
-  const mapBand = band - (stats ? STAT_W : 0);
+  const stats = !overlay && band >= 700;
+  const mapBand = band - (stats ? stat : 0);
 
   return {
+    k,
+    stat,
     x0,
     x1,
     band,
     stats,
-    statX: x1 - STAT_W,
+    statX: x1 - stat,
     mapCx: x0 + mapBand / 2,
     // only ever shrink the map: it already fills the band's height
-    mapK: Math.min(1, (mapBand - 40) / MAP_ART.w),
+    mapK: Math.min(1, (mapBand - 36) / MAP_ART.w),
     panelCx: x0 + band / 2,
     // overlays may also grow, up to the height the band allows
     overlayK: Math.max(0.55, Math.min(band / OVERLAY_ART.w, STAGE.h / OVERLAY_ART.h)),
@@ -246,7 +254,7 @@ function Stage({
   const col = columns(vw, overlay);
   const sb = { x: col.x0, y: STAGE.y, w: col.band, h: STAGE.h };
   const fitMap = `translate(${col.mapCx.toFixed(1)} ${MAP_ART.cy}) scale(${col.mapK.toFixed(3)}) translate(${-MAP_ART.cx} ${-MAP_ART.cy})`;
-  const fitOverlay = `translate(${col.panelCx.toFixed(1)} ${OVERLAY_ART.cy}) scale(${col.overlayK.toFixed(3)}) translate(${-OVERLAY_ART.cx} ${-OVERLAY_ART.cy})`;
+  const fitOverlay = `translate(${col.panelCx.toFixed(1)} ${STAGE_C.y}) scale(${col.overlayK.toFixed(3)}) translate(${-OVERLAY_ART.cx} ${-OVERLAY_ART.cy})`;
 
   return (
     <svg
@@ -289,8 +297,10 @@ function Stage({
         </marker>
       </defs>
 
-      <Gutter step={step} />
-      {col.stats && <StatColumn step={step} round={round} accuracy={accuracy} x={col.statX} />}
+      <Gutter step={step} k={col.k} />
+      {col.stats && (
+        <StatColumn step={step} round={round} accuracy={accuracy} x={col.statX} k={col.k} />
+      )}
 
       <g clipPath="url(#stage)">
         {/* the map layer is centred and scaled into the band it actually gets */}
@@ -466,12 +476,12 @@ function Stage({
 
 /* ------------------------------------------------------------------ */
 
-function Gutter({ step }: { step: Step }) {
+function Gutter({ step, k }: { step: Step; k: number }) {
   const act = ACTS[step.act];
   const n = STEP_INDEX[step.id] + 1;
 
   return (
-    <g>
+    <g transform={`scale(${k.toFixed(3)})`}>
       <rect key={`bar-${step.act}`} className="slam" x={14} y={34} width={54} height={4} rx={2} fill={act.accent} />
       <text x={14} y={66} fontSize={13} fontWeight={800} letterSpacing={2.6} fill={act.accent}>
         {act.n}
@@ -508,11 +518,13 @@ function StatColumn({
   round,
   accuracy,
   x,
+  k,
 }: {
   step: Step;
   round: number;
   accuracy: number;
   x: number;
+  k: number;
 }) {
   const act = ACTS[step.act];
   const chips: [string, string, string][] = [
@@ -523,15 +535,15 @@ function StatColumn({
   ];
   if (step.act === "beyond") chips.push(["DAYS TO A NEW DETECTOR", "~10", "#fb7185"]);
 
-  const top = (H - (chips.length * 62 - 12)) / 2;
+  const top = (H / k - (chips.length * 62 - 12)) / 2;
 
   return (
-    <g>
-      <text x={x + 14} y={top - 20} fontSize={9.5} fontWeight={800} letterSpacing={1.8} fill="#475569">
+    <g transform={`scale(${k.toFixed(3)})`}>
+      <text x={x / k + 14} y={top - 20} fontSize={9.5} fontWeight={800} letterSpacing={1.8} fill="#475569">
         LIVE
       </text>
       {chips.map(([label, value, color], i) => (
-        <g key={label} transform={`translate(${x} ${top + i * 62})`}>
+        <g key={label} transform={`translate(${x / k} ${top + i * 62})`}>
           <rect
             width={STAT_W}
             height={50}
