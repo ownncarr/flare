@@ -1,0 +1,8 @@
+# Install CPU PyTorch first (smaller, no GPU needed) — see README:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+flwr[simulation]==1.39.0
+medmnist==3.0.2
+fastapi
+uvicorn[standard]
+python-multipart

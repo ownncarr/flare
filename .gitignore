@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# MVP 1 backend
+backend/.venv/
+backend/.cache/
+__pycache__/

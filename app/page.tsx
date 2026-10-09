@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Scene from "./scene";
 import { ACTS, PRINCIPLES, STEPS } from "./steps";
@@ -97,6 +98,8 @@ export default function Page() {
         <Cover
           onStart={(v) => {
             setVoiceOn(v);
+            setRound(1);
+            goStep(0);
             setStarted(true);
           }}
         />
@@ -110,6 +113,15 @@ export default function Page() {
           </span>
         </h1>
         <div className="flex items-center gap-2 text-xs">
+          <button
+            onClick={() => {
+              setStarted(false);
+              setPlaying(true);
+            }}
+            className="rounded-lg border border-white/10 px-3 py-1.5 font-semibold text-slate-400 hover:bg-white/5"
+          >
+            ☰ Menu
+          </button>
           <button
             onClick={() => setVoiceOn((v) => !v)}
             className={`rounded-lg border px-3 py-1.5 font-semibold transition-colors ${
@@ -273,21 +285,45 @@ function Cover({ onStart }: { onStart: (voice: boolean) => void }) {
         Federated Learning Architecture for Respiratory Examination — privacy-preserving early lung
         cancer detection across Indian hospitals.
       </p>
-      <p className="max-w-xl text-sm text-slate-500">14 steps, narrated. Data stays local, knowledge travels.</p>
+      <div className="mt-2 grid w-full max-w-3xl gap-4 text-left sm:grid-cols-2">
+        <div className="flex flex-col gap-3 rounded-2xl border border-sky-400/40 bg-sky-400/[0.06] p-5">
+          <div className="text-xs font-black tracking-widest text-sky-400">DEMO</div>
+          <h2 className="text-2xl font-bold">Story mode</h2>
+          <p className="flex-1 text-sm text-slate-400">
+            14 narrated steps on a map of India. Data stays local, knowledge travels.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => onStart(true)}
+              className="rounded-xl bg-sky-400 px-5 py-2.5 text-sm font-bold text-[#04081a] hover:bg-sky-300"
+            >
+              ▶ With narration
+            </button>
+            <button
+              onClick={() => onStart(false)}
+              className="rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:bg-white/5"
+            >
+              Silent
+            </button>
+          </div>
+        </div>
 
-      <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
-        <button
-          onClick={() => onStart(true)}
-          className="rounded-xl bg-sky-400 px-7 py-3.5 text-base font-bold text-[#04081a] hover:bg-sky-300"
+        <Link
+          href="/mvp1"
+          className="flex flex-col gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-400/[0.06] p-5 hover:bg-emerald-400/[0.1]"
         >
-          ▶ Start with narration
-        </button>
-        <button
-          onClick={() => onStart(false)}
-          className="rounded-xl border border-white/15 px-7 py-3.5 text-base font-semibold text-slate-300 hover:bg-white/5"
-        >
-          Start silent
-        </button>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black tracking-widest text-emerald-400">MVP 1</span>
+            <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+              LIVE
+            </span>
+          </div>
+          <h2 className="text-2xl font-bold">Live federation</h2>
+          <p className="flex-1 text-sm text-slate-400">
+            A global model and 4 hospitals train for real with FedAvg. Test a scan before and after.
+          </p>
+          <span className="w-fit rounded-xl bg-emerald-400 px-5 py-2.5 text-sm font-bold text-[#04081a]">Open →</span>
+        </Link>
       </div>
     </div>
   );

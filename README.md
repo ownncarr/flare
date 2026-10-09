@@ -38,6 +38,38 @@ npm run build    # static export into out/
   ```
   Because the projection is shared, city pins are placed from real latitude/longitude.
 
+## MVP 1 — live federation (`/mvp1`)
+
+A Global model and four hospitals (Pune, Mumbai, Delhi, Chennai) train for real on
+**NoduleMNIST3D** (lung-nodule CT from LIDC-IDRI, benign vs malignant). Test a scan, press Train
+(10 rounds of Flower FedAvg/FedProx, optional SecAgg + differential privacy, ~15 s), and the same
+scan re-runs through the federated models.
+
+Needs Python 3.12 and Node 22. Two terminals:
+
+```bash
+# terminal 1 — backend
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate        macOS/Linux: source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU PyTorch first
+pip install -r requirements.txt
+python server.py   # http://localhost:8000 — first boot downloads data + trains baselines (~1 min)
+
+# terminal 2 — frontend (repo root)
+npm install
+npm run dev        # http://localhost:3000 → MVP 1
+```
+
+`python fl.py` (in `backend/`, venv active) is the self-check: timings, before/after AUC, SecAgg == plain mean.
+Works on Windows, Linux and Apple-Silicon Macs; Intel Macs are not supported by current PyTorch.
+
+- `backend/fl.py` — the engine. Aggregation, DP and the SecAgg crypto are Flower's own code, run
+  in-process (no Ray: it alone costs ~10 s to boot). Baselines are cached in `backend/.cache/`;
+  delete `baseline.npz` after changing the model or the hospital split.
+- Round pacing (`PACE_*`) is display-only so an audience can follow; every time on screen is real.
+- `public/mvp1-samples/` — six held-out test scans, chosen as clear cases the default run gets right.
+
 ## Deploying
 
 Netlify, from `netlify.toml`: `npm run build` → publish `out/`. It is a fully static export, so
