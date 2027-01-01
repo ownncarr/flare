@@ -1,7 +1,11 @@
 "use client";
 
+// @refresh reset
+// Remount this presentation after development edits that change hook dependencies.
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import ResearchPanel, { type ResearchState } from "./research-panel";
 
 const API = process.env.NEXT_PUBLIC_FLARE_API ?? "http://localhost:8000";
 const SAMPLES = ["benign-1", "benign-2", "benign-3", "malignant-1", "malignant-2", "malignant-3"];
@@ -20,6 +24,7 @@ type Row = Metric & { round: number; seconds: number };
 type Stats = { updates?: number; kb?: number; compute_ms?: number; task_ms?: number; eval_ms?: number; loss?: number };
 type Event = { t: number; who: string; msg: string };
 type State = {
+  research?: ResearchState;
   phase: "baseline" | "training" | "trained";
   round: number;
   rounds: number;
@@ -80,11 +85,8 @@ export default function Mvp1() {
   const [before, setBefore] = useState<Record<string, Preds>>({});
   const [evals, setEvals] = useState<Evals>({});
   const [batch, setBatch] = useState<Record<string, Result>>({}); // latest "Test all" results by file
-  const mode = useRef<"one" | "all">("one"); // what to re-run when the models change
   const [testing, setTesting] = useState<{ name: string; i: number } | null>(null); // Test-all progress
   const fileRef = useRef<HTMLInputElement>(null);
-  const last = useRef<{ blob: Blob; name: string } | null>(null);
-  const prevPhase = useRef<State["phase"] | null>(null);
 
   const call = useCallback(async (path: string, init?: RequestInit) => {
     try {
@@ -122,8 +124,6 @@ export default function Mvp1() {
 
   const send = useCallback(
     async (blob: Blob, name: string) => {
-      last.current = { blob, name };
-      mode.current = "one";
       setBusy(true);
       const r = await predict(blob, name);
       if (r) {
@@ -137,7 +137,6 @@ export default function Mvp1() {
 
   /** Walk every sample through all 5 models one at a time, as if picked by hand, then evaluate once. */
   const testAll = useCallback(async () => {
-    mode.current = "all";
     setBusy(true);
     const out: Record<string, Result> = {};
     for (const [i, s] of SAMPLES.entries()) {
@@ -146,7 +145,6 @@ export default function Mvp1() {
       const r = await predict(blob, name);
       if (!r) break;
       setTesting({ name: s, i: i + 1 }); // banner and cards switch together
-      last.current = { blob, name };
       out[name] = r;
       setBatch({ ...out });
       setRes(r);
@@ -158,35 +156,23 @@ export default function Mvp1() {
     setBusy(false);
   }, [predict, evaluate]);
 
-  const rerun = useCallback(() => {
-    if (mode.current === "all") testAll();
-    else if (last.current) send(last.current.blob, last.current.name);
-  }, [testAll, send]);
+  const training = st?.phase === "training";
+  const researchBusy = st?.research?.phase === "processing" || st?.research?.phase === "testing";
 
+  // Keep discovering state changes, including training started in another tab
+  // or a start response that arrives before the backend enters training.
   useEffect(() => {
     refresh();
-  }, [refresh]);
-
-  const training = st?.phase === "training";
-  const revealing = res !== null && now - res.at < revealDelay(5);
-
-  // poll while training; tick the clock while anything is moving on screen
-  useEffect(() => {
-    if (!training) return;
-    const t = setInterval(refresh, 300);
+    const t = setInterval(refresh, (training || researchBusy) ? 300 : 1000);
     return () => clearInterval(t);
-  }, [training, refresh]);
+  }, [training, researchBusy, refresh]);
+
+  // The elapsed timer and prediction reveals share a clock that never depends
+  // on a previously fetched phase or a stale prediction timestamp.
   useEffect(() => {
-    if (!training && !revealing) return;
     const t = setInterval(() => setNow(Date.now()), 80);
     return () => clearInterval(t);
-  }, [training, revealing]);
-
-  // the moment training finishes, re-run the current scan (or all of them) through the new models
-  useEffect(() => {
-    if (prevPhase.current === "training" && st?.phase === "trained") rerun();
-    prevPhase.current = st?.phase ?? null;
-  }, [st?.phase, rerun]);
+  }, []);
 
   const sample = async (s: string) => {
     const r = await fetch(`/mvp1-samples/nodule-${s}.npy`);
@@ -214,18 +200,23 @@ export default function Mvp1() {
       setBatch({});
       setBefore({});
       setEvals({});
-      last.current = null;
-      mode.current = "one";
     }
   };
 
   const trained = st?.phase === "trained";
   const events = st?.events ?? [];
-  const elapsed = st?.started_at ? (training ? now : events.at(-1)!.t) - st.started_at : 0;
+  const elapsed = st?.started_at
+    ? Math.max(0, (training ? now : (events.at(-1)?.t ?? st.started_at)) - st.started_at)
+    : 0;
+  const research = st?.research;
+  const logEvents = [...events, ...(research?.events ?? [])].sort((a, b) => a.t - b.t).slice(-120);
+  const researchTesting = research?.phase === "testing";
+  const researchElapsed = research?.test_started_at ? Math.max(0, (research.test_finished_at ?? now) - research.test_started_at) / 1000 : 0;
+  const displayState = researchTesting && st ? { ...st, status: Object.fromEntries(st.entities.map((e) => [e.id, e.id === research.test_entity ? "evaluating" : "idle"])) } : st;
   const names = Object.fromEntries((st?.entities ?? []).map((e) => [e.id, e]));
 
   return (
-    <main className="mx-auto flex h-screen w-full max-w-[1780px] flex-col gap-2 overflow-hidden p-3">
+    <main className="fixed inset-0 mx-auto flex h-dvh w-full max-w-[1780px] flex-col gap-2 overflow-hidden p-3">
       <header className="flex shrink-0 items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
@@ -242,9 +233,11 @@ export default function Mvp1() {
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          {events.length > 0 && (
+          {research?.test_started_at ? (
+            <span className="rounded-full border border-violet-400/30 bg-violet-400/10 px-3 py-1 font-mono text-xs tabular-nums text-violet-200">⏱ Research test {researchTesting ? "elapsed" : "completed in"} {researchElapsed.toFixed(1)} s</span>
+          ) : events.length > 0 && (
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 font-mono text-xs tabular-nums text-slate-300">
-              ⏱ {(elapsed / 1000).toFixed(1)} s
+              ⏱ {training ? "Training elapsed" : "Training completed in"} {(elapsed / 1000).toFixed(1)} s
             </span>
           )}
           <PhaseChip st={st} />
@@ -266,27 +259,27 @@ export default function Mvp1() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto lg:flex-row lg:overflow-hidden">
         {/* ------------------------------------------------ the federation */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <GlobalCard st={st} res={res} now={now} before={before} evals={evals} />
+        <section className="flex min-h-0 min-w-0 shrink-0 flex-col lg:flex-1">
+          <GlobalCard st={displayState} res={res} now={now} before={before} evals={evals} />
           <Links st={st} />
           <div className="grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-4">
             {HOSPITALS.map((h, k) => (
-              <HospitalCard key={h} id={h} k={k + 1} st={st} res={res} now={now} name={names[h]?.name ?? h} before={before} />
+              <HospitalCard key={h} id={h} k={k + 1} st={displayState} res={res} now={now} name={names[h]?.name ?? h} before={before} />
             ))}
           </div>
-          <Log events={events} names={names} />
+          <Log events={logEvents} names={{ ...names, research: { id: "research", name: "Research", size: 0 } }} />
         </section>
 
         {/* ------------------------------------------------ controls + evidence */}
-        <aside className="flex min-h-0 flex-col gap-2 overflow-y-auto lg:w-[420px] lg:shrink-0">
+        <aside className="flex min-h-0 shrink-0 flex-col gap-2 lg:w-[440px] lg:overflow-y-auto">
           <Panel n="1" title="Test scan">
             <div className="flex flex-wrap gap-1.5">
               {SAMPLES.map((s) => (
                 <button
                   key={s}
-                  disabled={busy || !st}
+                  disabled={busy || !st || training || researchBusy}
                   onClick={() => sample(s)}
                   className={`rounded-md border px-2 py-1 text-[11px] font-semibold disabled:opacity-40 ${
                     res?.file === `nodule-${s}.npy`
@@ -298,14 +291,14 @@ export default function Mvp1() {
                 </button>
               ))}
               <button
-                disabled={busy || !st || training}
+                disabled={busy || !st || training || researchBusy}
                 onClick={testAll}
                 className="rounded-md border border-white/25 bg-white/10 px-2 py-1 text-[11px] font-bold text-slate-100 hover:bg-white/15 disabled:opacity-40"
               >
                 {testing ? `Testing ${testing.i}/${SAMPLES.length}…` : trained ? "Test all 6" : "Test all 6 · baseline"}
               </button>
               <button
-                disabled={busy || !st}
+                disabled={busy || !st || training || researchBusy}
                 onClick={() => fileRef.current?.click()}
                 className="rounded-md border border-dashed border-white/20 px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/5 disabled:opacity-40"
               >
@@ -383,14 +376,14 @@ export default function Mvp1() {
             </div>
             <div className="mt-2 flex gap-2">
               <button
-                disabled={!st || training || busy}
+                disabled={!st || training || busy || researchBusy}
                 onClick={train}
                 className="flex-1 rounded-xl bg-sky-400 py-2 text-sm font-bold text-[#04081a] hover:bg-sky-300 disabled:opacity-50"
               >
                 {training ? `Training… round ${st?.round}/${st?.rounds}` : trained ? "▶ Train again" : "▶ Train"}
               </button>
               <button
-                disabled={!st || training || busy || (st.phase === "baseline" && !res && !Object.keys(batch).length)}
+                disabled={!st || training || busy || researchBusy || (st.phase === "baseline" && !res && !Object.keys(batch).length)}
                 onClick={reset}
                 className="rounded-xl border border-white/15 px-4 text-sm font-semibold text-slate-300 hover:bg-white/5 disabled:opacity-40"
               >
@@ -414,13 +407,11 @@ export default function Mvp1() {
               selected={res?.file}
               onPick={(f) => {
                 setRes({ ...batch[f], at: Date.now() });
-                fetch(`/mvp1-samples/${f}`)
-                  .then((r) => r.blob())
-                  .then((blob) => (last.current = { blob, name: f }));
               }}
             />
           )}
           <BeforeAfter st={st} res={res} before={before} evals={evals} />
+          <ResearchPanel now={now} research={st?.research} disabled={!st || training || busy} call={call} refresh={refresh} />
         </aside>
       </div>
     </main>
@@ -588,9 +579,9 @@ function Log({ events, names }: { events: Event[]; names: Record<string, Entity>
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
-  }, [events.length]);
+  }, [events.length, events.at(-1)?.t, events.at(-1)?.msg]);
   return (
-    <div className="mt-2 flex min-h-[90px] flex-1 flex-col rounded-2xl border border-white/10 bg-black/30">
+    <div className="mt-2 flex min-h-[160px] max-h-[320px] flex-1 flex-col overflow-hidden rounded-2xl lg:min-h-0 lg:max-h-none border border-white/10 bg-black/30">
       <div className="flex items-center justify-between border-b border-white/5 px-3 py-1.5 text-[10px] font-black tracking-widest text-slate-500">
         <span>ACTIVITY LOG</span>
         <span className="flex items-center gap-1.5">
@@ -603,7 +594,7 @@ function Log({ events, names }: { events: Event[]; names: Record<string, Entity>
         {events.map((e, k) => (
           <div key={k} className="flex gap-2">
             <span className="shrink-0 text-slate-600">{clock(e.t)}</span>
-            <span className="w-16 shrink-0 font-bold" style={{ color: e.who === "global" ? SKY : GREEN }}>
+            <span className="w-16 shrink-0 font-bold" style={{ color: e.who === "research" ? VIOLET : e.who === "global" ? SKY : GREEN }}>
               {names[e.who]?.name ?? e.who}
             </span>
             <span className="text-slate-300">{e.msg}</span>
@@ -696,64 +687,40 @@ function AllScans(props: {
 /* ------------------------------------------------------------------ before → after */
 
 function BeforeAfter(props: { st: State | null; res: Result | null; before: Record<string, Preds>; evals: Evals }) {
-  const { st, res, before, evals } = props;
-  const scanBefore = res ? before[res.file] : undefined;
-  const scanAfter = res?.phase === "trained" ? res.predictions : undefined;
-  const dash = <span className="text-slate-600">—</span>;
+  const { st, evals } = props;
+  const result = st?.research?.result;
+  const baseline = result?.baseline ?? evals.before?.metrics;
+  const trained = result?.trained ?? evals.after?.metrics;
+  const projected = result?.research;
+  const score = (v: number | undefined) => v === undefined ? "—" : v.toFixed(3);
   return (
-    <Panel n="3" title="Before → after training">
-      <table className="w-full text-xs">
-        <thead className="text-[10px] tracking-wider text-slate-500">
-          <tr>
-            <th className="pb-1 text-left font-semibold">MODEL</th>
-            <th className="pb-1 text-left font-semibold">THIS SCAN</th>
-            <th className="pb-1 text-right font-semibold">TEST AUC (310 SCANS)</th>
-          </tr>
+    <Panel n="3" title="Baseline → trained → research">
+      <p className="mb-2 text-[10px] text-slate-500">AUC · baseline and trained measured on 310 held-out scans · research projected</p>
+      <table className="w-full text-[11px] tabular-nums">
+        <thead className="text-[9px] uppercase tracking-wider text-slate-500">
+          <tr><th className="pb-1 text-left">Model</th><th className="pb-1 text-right">Baseline</th><th className="pb-1 text-right">Trained</th><th className="pb-1 text-right text-violet-300">Research*</th><th className="pb-1 text-right">Gain*</th></tr>
         </thead>
-        <tbody>
-          {st?.entities.map((e) => {
-            const b = evals.before?.metrics[e.id]?.auc;
-            const a = evals.after?.metrics[e.id]?.auc;
-            return (
-              <tr key={e.id} className="border-t border-white/5">
-                <td className="py-1 font-semibold" style={{ color: e.id === "global" ? SKY : "#e2e8f0" }}>
-                  {e.name}
-                </td>
-                <td className="py-1 tabular-nums">
-                  {scanBefore ? <span style={{ color: tone(scanBefore[e.id]) }}>{pct(scanBefore[e.id])}</span> : dash}
-                  <span className="mx-1 text-slate-600">→</span>
-                  {scanAfter ? <b style={{ color: tone(scanAfter[e.id]) }}>{pct(scanAfter[e.id])}</b> : dash}
-                </td>
-                <td className="py-1 text-right tabular-nums">
-                  {b !== undefined ? <span className="text-slate-400">{b.toFixed(3)}</span> : dash}
-                  <span className="mx-1 text-slate-600">→</span>
-                  {a !== undefined && b === undefined ? (
-                    <b style={{ color: GREEN }}>{a.toFixed(3)}</b>
-                  ) : a !== undefined && b !== undefined ? (
-                    <b style={{ color: a >= b ? GREEN : AMBER }}>
-                      {a.toFixed(3)}
-                      <span className="ml-1 text-[10px]">
-                        {a >= b ? "+" : ""}
-                        {(a - b).toFixed(3)}
-                      </span>
-                    </b>
-                  ) : (
-                    dash
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
+        <tbody>{st?.entities.map((e) => {
+          const b = baseline?.[e.id]?.auc;
+          const a = trained?.[e.id]?.auc;
+          const r = projected?.[e.id]?.auc;
+          return <tr key={e.id} className="border-t border-white/5">
+            <td className="py-1.5 font-semibold" style={{ color: e.id === "global" ? SKY : "#e2e8f0" }}>{e.name}</td>
+            <td className="text-right text-slate-400">{score(b)}</td>
+            <td className="text-right font-bold text-sky-300">{score(a)}</td>
+            <td className="text-right font-bold text-violet-300">{score(r)}</td>
+            <td className="text-right text-emerald-300">{r !== undefined && a !== undefined ? `+${(r - a).toFixed(3)}` : "—"}</td>
+          </tr>;
+        })}</tbody>
       </table>
-      <Curve history={st?.history ?? []} start={evals.before?.metrics.global.auc} rounds={st?.rounds ?? 10} />
-      <p className="text-[10px] text-slate-500">
-        {res && !scanBefore && "This scan was not tested before training. "}
-        {[evals.before, evals.after]
-          .filter((e): e is Eval => e !== undefined)
-          .map((e) => `${e.phase === "baseline" ? "Before" : "After"}: 5 models × ${e.scans} scans in ${e.ms} ms`)
-          .join(" · ") || "Test a scan to evaluate the 5 models on the 310 held-out scans."}
-      </p>
+      <div className="mt-2 space-y-1.5" aria-label="Global model three-way AUC comparison">
+        {([['Baseline', baseline?.global?.auc, SLATE], ['After training', trained?.global?.auc, SKY], ['Research (projected)', projected?.global?.auc, VIOLET]] as const).map(([label, value, color]) => <div key={label} className="text-[10px]">
+          <div className="mb-0.5 flex justify-between text-slate-400"><span>{label}</span><b className="tabular-nums" style={{ color }}>{score(value)}</b></div>
+          <div className="h-1.5 rounded-full bg-white/5"><div className="h-full rounded-full transition-all duration-700" style={{ width: `${(value ?? 0) * 100}%`, background: color }} /></div>
+        </div>)}
+      </div>
+      <Curve history={st?.history ?? []} start={baseline?.global?.auc} rounds={st?.rounds ?? 10} />
+      <p className="text-[10px] text-slate-500">*Research AUC and gain are projections, not test measurements.{!projected && " Run Test research update in step 4 to reveal the third stage."}</p>
     </Panel>
   );
 }

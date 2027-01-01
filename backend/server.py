@@ -15,12 +15,14 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 import fl
+from research_demo import ResearchDemo
 
 SAMPLES = Path(__file__).parent.parent / "public" / "mvp1-samples"
 MAX_UPLOAD = 1 << 20  # a 28³ float64 volume is ~176 KB
 
 fed = fl.Federation.boot()
 lock = threading.Lock()
+research = ResearchDemo()
 x_test, y_test = fed.data["test"]
 # recognise our own test volumes so the UI can show the true diagnosis next to the prediction
 truth = {hashlib.sha1(v.tobytes()).hexdigest(): int(l) for v, l in zip(x_test, y_test)}
@@ -53,6 +55,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allo
 def state():
     return {
         "phase": fed.phase,
+        "research": research.snapshot(),
         "round": fed.round,
         "rounds": fl.ROUNDS,
         "entities": [{"id": "global", "name": "Global", "size": 0}]
@@ -107,23 +110,32 @@ async def predict(file: UploadFile):
 @app.post("/evaluate")
 def evaluate():
     """Score the 5 models as they are right now on the 310 held-out test scans."""
-    if fed.phase == "training":
-        raise HTTPException(409, "Training is running.")
-    t = time.perf_counter()
-    m = fed.metrics()
-    return {"phase": fed.phase, "metrics": m, "ms": round((time.perf_counter() - t) * 1000), "scans": len(y_test)}
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "An update is running.")
+    try:
+        t = time.perf_counter()
+        m = fed.metrics()
+        research.record(fed.phase, m)
+        return {"phase": fed.phase, "metrics": m, "ms": round((time.perf_counter() - t) * 1000), "scans": len(y_test)}
+    finally:
+        lock.release()
 
 
 @app.post("/train")
 def train(opt: dict | None = None):
+    try:
+        o = fl.Options(**{k: v for k, v in (opt or {}).items() if k in asdict(fl.Options())})
+        o.rounds = max(1, min(int(o.rounds), 20))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(422, "Invalid training options.") from e
     if not lock.acquire(blocking=False):
-        raise HTTPException(409, "Training is already running.")
-    o = fl.Options(**{k: v for k, v in (opt or {}).items() if k in asdict(fl.Options())})
-    o.rounds = max(1, min(int(o.rounds), 20))
+        raise HTTPException(409, "An update is already running.")
+    research.reset(keep_baseline=True)
+    fed.reset()
+    fed.phase = "training"
 
     def run():
         try:
-            fed.reset()
             fed.train(o)
         finally:
             lock.release()
@@ -134,10 +146,64 @@ def train(opt: dict | None = None):
 
 @app.post("/reset")
 def reset():
-    if lock.locked():
-        raise HTTPException(409, "Training is running.")
-    fed.reset()
-    return state()
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "An update is running.")
+    try:
+        fed.reset()
+        research.reset()
+        return state()
+    finally:
+        lock.release()
+
+
+@app.post("/research/upload")
+async def upload_research(file: UploadFile):
+    if not research.snapshot()["unlocked"] or fed.phase != "trained":
+        raise HTTPException(409, "Complete baseline testing, training, and post-training testing first.")
+    raw = await file.read(15 * 1024 * 1024 + 1)
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(413, "PDF must be 15 MB or smaller.")
+    if not (file.filename or "").lower().endswith(".pdf") or not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "Upload a PDF research paper.")
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "An update is already running.")
+    try:
+        research.start(Path(file.filename).name)
+        def run():
+            try:
+                research.run()
+            finally:
+                lock.release()
+        threading.Thread(target=run, daemon=True).start()
+    except ValueError as e:
+        lock.release()
+        raise HTTPException(409, str(e))
+    except Exception:
+        lock.release()
+        raise
+    return research.snapshot()
+
+
+@app.post("/research/test")
+def test_research():
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "Wait for the current update to finish.")
+    try:
+        research.start_test()
+    except ValueError as e:
+        lock.release()
+        raise HTTPException(409, str(e))
+    def run():
+        try:
+            research.run_test()
+        finally:
+            lock.release()
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except Exception:
+        lock.release()
+        raise
+    return research.snapshot()
 
 
 if __name__ == "__main__":
